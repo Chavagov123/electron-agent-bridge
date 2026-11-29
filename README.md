@@ -21,6 +21,9 @@ hosts), the **`eab` CLI**, and a typed **Node API**, plus **YAML flows** for tes
 
 Electron 35+ on Windows, macOS and Linux.
 
+Read more: [Giving Claude eyes and hands inside your Electron app](https://www.govardhana.dev/blog/electron-agent-bridge),
+why the bridge exists and how it works.
+
 ## Quick start
 
 **Integrated** (the app imports the bridge, which does nothing unless enabled):

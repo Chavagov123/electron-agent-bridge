@@ -58,17 +58,27 @@ function processes() {
   return new Promise((resolve, reject) => {
     const child = utilityProcess.fork(path.join(__dirname, 'utility.cjs'), [], { serviceName: 'echo' });
     const received = [];
+    // The port's answer and the second echo travel on different channels: either can arrive first.
+    let pong;
     const timer = setTimeout(() => reject(new Error('utility process did not answer')), 10_000);
+    const finish = (port) => {
+      if (received.length < 2 || pong === undefined) return;
+      clearTimeout(timer);
+      port.close();
+      child.kill();
+      resolve([...received, pong]);
+    };
+    let port1;
     child.on('message', (message) => {
       received.push(message);
+      if (received.length === 2) finish(port1);
       if (received.length === 1) {
-        const { port1, port2 } = new MessageChannelMain();
+        const channel = new MessageChannelMain();
+        port1 = channel.port1;
+        const port2 = channel.port2;
         port1.on('message', (event) => {
-          received.push(event.data);
-          clearTimeout(timer);
-          port1.close();
-          child.kill();
-          resolve(received);
+          pong = event.data;
+          finish(port1);
         });
         port1.start();
         child.postMessage({ job: 2 }, [port2]);
