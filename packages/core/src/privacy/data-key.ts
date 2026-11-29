@@ -4,6 +4,7 @@ export type DataKeyKind = 'path' | 'url' | 'email' | 'uuid' | 'hash';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HASH = /^[0-9a-f]{16,}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_EMAIL = 254;
 
 const SLASH = 47;
 const BACKSLASH = 92;
@@ -42,7 +43,8 @@ function isDigit(code: number): boolean {
 function classify(key: string): DataKeyKind | undefined {
   const marked = scan(key);
   if (marked !== 'at' && marked !== undefined) return marked;
-  if (marked === 'at') return EMAIL.test(key) ? 'email' : undefined;
+  // The length cap (the longest valid address) bounds the regex: pages choose these keys.
+  if (marked === 'at') return key.length <= MAX_EMAIL && EMAIL.test(key) ? 'email' : undefined;
   if (key.length < 16) return undefined;
   if (key.length === 36 && UUID.test(key)) return 'uuid';
   return HASH.test(key) ? 'hash' : undefined;

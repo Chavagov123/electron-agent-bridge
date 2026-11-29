@@ -27,6 +27,13 @@ describe('dataKeyKind', () => {
     expect(dataKeyKind('id')).toBeUndefined();
   });
 
+  it('stays fast on hostile keys a page can send', () => {
+    const started = Date.now();
+    expect(dataKeyKind(`a@${'.'.repeat(400_000)} `)).toBeUndefined();
+    expect(dataKeyKind(`${'0'.repeat(400_000)}g`)).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+
   it('keeps every ordinary field name', () => {
     for (const key of [
       'id',
