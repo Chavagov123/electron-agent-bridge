@@ -1,3 +1,5 @@
+import { dataKeyKind } from './data-key.js';
+
 /**
  * Structural types inferred from values, merged across samples (IPC schema inference, protocol 1.1).
  * Like {@link shapeOf} they never hold contents, only types; unlike it they merge: a key missing from
@@ -13,6 +15,8 @@ export type ShapeNode =
       readonly keys: Readonly<Record<string, ShapeField>>;
       /** Keys beyond the cap were left out. */
       readonly more?: boolean;
+      /** Data-like keys (paths, ids, emails), never named: what they hold and their values' type. */
+      readonly index?: { readonly kind: string; readonly node: ShapeNode };
     }
   | { readonly t: 'union'; readonly of: readonly ShapeNode[] }
   | { readonly t: 'unknown' };
@@ -59,37 +63,62 @@ function infer(value: unknown, depth: number, seen: Set<object>, budget: { nodes
   if (seen.has(value)) return UNKNOWN;
   seen.add(value);
   try {
-    const builtin = builtinName(value);
+    // Plain objects and arrays (nearly every IPC payload) are never builtins: skip those checks.
+    const prototype: unknown = Object.getPrototypeOf(value);
+    const plain = Array.isArray(value) || prototype === Object.prototype || prototype === null;
+    const builtin = plain ? undefined : builtinName(value);
     if (builtin !== undefined) return { t: 'type', name: builtin };
     if (depth >= MAX_DEPTH) return UNKNOWN;
-    if (Array.isArray(value)) {
-      let of: ShapeNode | undefined;
-      for (const item of value.slice(0, ARRAY_SAMPLE)) {
-        const node = infer(item, depth + 1, seen, budget);
-        of = of === undefined ? node : mergeShape(of, node);
-      }
-      return of === undefined ? { t: 'array' } : { t: 'array', of };
-    }
-    const keys: Record<string, ShapeField> = {};
-    const names = Object.keys(value);
-    for (const key of names.slice(0, MAX_KEYS)) {
-      keys[key] = {
-        node: infer((value as Record<string, unknown>)[key], depth + 1, seen, budget),
-        optional: false,
-      };
-    }
-    const name = className(value);
-    return {
-      t: 'object',
-      ...(name === undefined ? {} : { name }),
-      keys,
-      ...(names.length > MAX_KEYS ? { more: true } : {}),
-    };
+    const walk = { depth: depth + 1, seen, budget };
+    return Array.isArray(value) ? inferArray(value, walk) : inferObject(value, prototype, walk);
   } catch {
     return UNKNOWN;
   } finally {
     seen.delete(value);
   }
+}
+
+interface InferWalk {
+  readonly depth: number;
+  readonly seen: Set<object>;
+  readonly budget: { nodes: number };
+}
+
+function inferArray(value: readonly unknown[], walk: InferWalk): ShapeNode {
+  let of: ShapeNode | undefined;
+  const sampled = Math.min(value.length, ARRAY_SAMPLE);
+  for (let position = 0; position < sampled; position++) {
+    const node = infer(value[position], walk.depth, walk.seen, walk.budget);
+    of = of === undefined ? node : mergeShape(of, node);
+  }
+  return of === undefined ? { t: 'array' } : { t: 'array', of };
+}
+
+/** The same keys as always are looked at (the first MAX_KEYS); data-like ones fold into one index. */
+function inferObject(value: object, prototype: unknown, walk: InferWalk): ShapeNode {
+  const keys: Record<string, ShapeField> = {};
+  const names = Object.keys(value);
+  let index: { kind: string; node: ShapeNode } | undefined;
+  for (const key of names.length > MAX_KEYS ? names.slice(0, MAX_KEYS) : names) {
+    const node = infer((value as Record<string, unknown>)[key], walk.depth, walk.seen, walk.budget);
+    const kind = dataKeyKind(key);
+    if (kind === undefined) keys[key] = { node, optional: false };
+    else index = index === undefined ? { kind, node } : mergeIndex(index, { kind, node });
+  }
+  const name = className(prototype);
+  return {
+    t: 'object',
+    ...(name === undefined ? {} : { name }),
+    keys,
+    ...(names.length > MAX_KEYS ? { more: true } : {}),
+    ...(index === undefined ? {} : { index }),
+  };
+}
+
+type IndexField = NonNullable<Of<'object'>['index']>;
+
+function mergeIndex(a: IndexField, b: IndexField): IndexField {
+  return { kind: a.kind === b.kind ? a.kind : 'key', node: mergeShape(a.node, b.node) };
 }
 
 /** Merge two inferred types: keys absent on one side become optional; different types become a union. */
@@ -124,11 +153,14 @@ function mergeObjects(a: Of<'object'>, b: Of<'object'>): ShapeNode {
   const all = [...new Set([...Object.keys(a.keys), ...Object.keys(b.keys)])];
   for (const key of all.slice(0, MAX_KEYS)) keys[key] = mergeField(a.keys[key], b.keys[key]);
   const more = a.more === true || b.more === true || all.length > MAX_KEYS;
+  const index =
+    a.index === undefined || b.index === undefined ? (a.index ?? b.index) : mergeIndex(a.index, b.index);
   return {
     t: 'object',
     ...(a.name === undefined ? {} : { name: a.name }),
     keys,
     ...(more ? { more: true } : {}),
+    ...(index === undefined ? {} : { index }),
   };
 }
 
@@ -186,6 +218,7 @@ function render(node: ShapeNode): string {
       const fields = Object.entries(node.keys).map(
         ([key, field]) => `${safeKey(key)}${field.optional ? '?' : ''}: ${render(field.node)}`,
       );
+      if (node.index !== undefined) fields.push(`[${node.index.kind}]: ${render(node.index.node)}`);
       if (node.more === true) fields.push('…');
       return `${node.name ?? ''}{${fields.join(', ')}}`;
     }
@@ -208,8 +241,7 @@ function builtinName(value: object): string | undefined {
   return undefined;
 }
 
-function className(value: object): string | undefined {
-  const prototype: unknown = Object.getPrototypeOf(value);
+function className(prototype: unknown): string | undefined {
   if (prototype === Object.prototype || prototype === null) return undefined;
   const ctor: unknown = (prototype as { constructor?: unknown }).constructor;
   return typeof ctor === 'function' && ctor.name !== '' && ctor.name !== 'Object' ? ctor.name : undefined;

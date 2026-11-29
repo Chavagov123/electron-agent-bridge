@@ -218,11 +218,26 @@ function signatureOf(request: SnapshotRequest): string {
   ]);
 }
 
-function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
+/**
+ * Remember a snapshot, keeping at most {@link HISTORY}. The one evicted is the oldest that a newer
+ * snapshot of the same scope supersedes, so the latest cursor of each scope (what callers continue
+ * from) survives snapshots of other scopes; only when every entry is its scope's latest is the oldest
+ * evicted. Same memory as before, fewer deltas falling back to full snapshots.
+ */
+function remember(map: Map<string, Remembered>, key: string, value: Remembered): void {
   map.set(key, value);
   while (map.size > HISTORY) {
-    const oldest = map.keys().next();
-    if (oldest.done === true) return;
-    map.delete(oldest.value);
+    const latest = new Map<string, string>();
+    for (const [cursor, entry] of map) latest.set(entry.signature, cursor);
+    let evict: string | undefined;
+    for (const [cursor, entry] of map) {
+      if (latest.get(entry.signature) !== cursor) {
+        evict = cursor;
+        break;
+      }
+    }
+    evict ??= map.keys().next().value;
+    if (evict === undefined) return;
+    map.delete(evict);
   }
 }

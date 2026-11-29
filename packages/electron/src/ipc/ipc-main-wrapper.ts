@@ -37,6 +37,7 @@ export interface WrapContext {
 interface SenderEvent {
   readonly sender?: { readonly id?: number };
   readonly frameId?: number;
+  readonly processId?: number;
 }
 
 const METHODS = ['handle', 'handleOnce', 'on', 'once', 'addListener', 'removeListener', 'off'] as const;
@@ -285,7 +286,19 @@ export function senderOf(event: SenderEvent): Pick<IpcRecord, 'sender'> {
 
 /** Requests are matched first-in, first-out per page, frame and channel (ADR-0003). */
 export function keyOf(event: SenderEvent, channel: string): string {
-  return `${event.sender?.id ?? '?'}:${event.frameId ?? '?'}:${channel}`;
+  return `${framePrefix(event.sender?.id, event.processId, event.frameId)}${channel}`;
+}
+
+/**
+ * The key prefix of one frame: its page, renderer process and routing id. Routing ids are unique only
+ * within a renderer process, so an out-of-process iframe may share one with a frame of its page.
+ */
+export function framePrefix(
+  webContentsId: number | undefined,
+  processId: number | undefined,
+  frameId: number | undefined,
+): string {
+  return `${webContentsId ?? '?'}:${processId ?? '?'}:${frameId ?? '?'}:`;
 }
 
 /** Recording must never change what the app sees. */

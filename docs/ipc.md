@@ -17,8 +17,11 @@ an action caused (`act` observations, `wait_for` with `kind: "ipc"`, the `ipc` t
 | `MessagePortMain` in main (1.1) | `portMessage` on `port:p<n>` (one id per port): `out` or `in` | — |
 | `contextBridge.exposeInMainWorld` / `exposeInIsolatedWorld` (1.1) | `bridgeCall` on `bridge:<key>.<path>` when the page calls an exposed function: request, then response or error, with duration | exact |
 
-Arguments and results are recorded as **shapes** (`number[2]`, `{id: number}[1]`). Values are recorded
-only for channels the app opts in, and then with secret-looking keys redacted:
+Arguments and results are recorded as **shapes** (`number[2]`, `{id: number}[1]`). Object keys that
+are themselves data (file paths, URLs, emails, UUIDs, long hex hashes) are never written out: they are
+counted and typed, as in `{open: boolean, [path ×2]: {size: number}}`, and inferred schemas show them as
+`[path]: …`. Values are recorded only for channels the app opts in, and then with secret-looking keys
+redacted:
 
 ```js
 require('@electron-agent-bridge/electron').enableAgentBridge({ ipc: { values: ['settings:*'] } });

@@ -2,6 +2,7 @@ import type { IpcFeed, IpcFeedPage } from '@electron-agent-bridge/engine';
 import {
   ByteRing,
   CAPS,
+  clipChars,
   globMatcher,
   mergeShape,
   redact,
@@ -21,6 +22,9 @@ const INTERNAL_PREFIXES = /^(?:ELECTRON_|BROWSER_|CHROME_|RENDERER_|GUEST_|IMPOR
 
 /** Distinct channels kept in the catalogue; more are counted, not listed (a hostile page could flood it). */
 export const MAX_CHANNELS = 2_000;
+
+/** Error text kept per record, as the renderer side keeps it (a message can embed a whole stack). */
+export const MAX_ERROR_CHARS = 500;
 
 /** Messages per channel and phase whose types are merged into its inferred schema; later ones are not. */
 export const SCHEMA_SAMPLES = 50;
@@ -134,7 +138,9 @@ export class IpcRecorder implements IpcFeed {
       ...(input.sender === undefined ? {} : { sender: input.sender }),
       argShape:
         input.argShape ??
-        (input.error === undefined ? shapeOf(input.payload ?? []) : `error: ${input.error}`),
+        (input.error === undefined
+          ? shapeOf(input.payload ?? [])
+          : clipChars(`error: ${input.error}`, MAX_ERROR_CHARS)),
       ...(values && input.payload !== undefined ? { values: redact(input.payload).value } : {}),
       ...(input.durMs === undefined ? {} : { durMs: input.durMs }),
     };
@@ -157,7 +163,9 @@ export class IpcRecorder implements IpcFeed {
 
   /** App messages after `seq` (the engine's {@link IpcFeed}: act observations, wait_for ipc). */
   since(seq: number, limit: number): IpcFeedPage {
-    const page = this.query({ since: seq, limit });
+    // The same records as `query` (internal channels left out), without building the channel catalogue
+    // that callers here never read: this runs after every action and on every `wait_for ipc` poll.
+    const page = this.#filteredPage(seq, limit, (event) => event.internal !== true);
     return {
       items: page.items.map(({ seq: at, channel, kind }) => ({ seq: at, channel, kind })),
       nextSeq: page.nextSeq,

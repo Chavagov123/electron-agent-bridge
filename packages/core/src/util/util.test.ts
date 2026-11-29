@@ -2,7 +2,17 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { anyGlobMatcher, globMatcher } from './glob.js';
-import { jsonByteSize, utf8Length } from './utf8.js';
+import { clipChars, jsonByteSize, utf8Length } from './utf8.js';
+
+describe('clipChars', () => {
+  it('clips to at most max units and never splits a surrogate pair', () => {
+    expect(clipChars('abc', 5)).toBe('abc');
+    expect(clipChars('abcdef', 3)).toBe('abc');
+    expect(clipChars('ab\u{1F600}cd', 3)).toBe('ab');
+    expect(clipChars('ab\u{1F600}cd', 4)).toBe('ab\u{1F600}');
+    expect(clipChars('abc', 0)).toBe('');
+  });
+});
 
 /** Node's Buffer as the reference implementation (core itself must not depend on it). */
 const reference = (globalThis as unknown as { Buffer: { byteLength(text: string): number } }).Buffer;

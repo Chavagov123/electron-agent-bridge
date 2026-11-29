@@ -1,6 +1,6 @@
 import type { WebContents } from 'electron';
 
-import { safely, wrapIpcTarget, type IpcTarget, type WrapContext } from './ipc-main-wrapper.js';
+import { framePrefix, safely, wrapIpcTarget, type IpcTarget, type WrapContext } from './ipc-main-wrapper.js';
 
 type Send = (this: unknown, ...args: unknown[]) => unknown;
 
@@ -31,6 +31,7 @@ export function hookWebContents(contents: WebContents, context: WrapContext): ()
   undo.push(wrapOutbound(contents, page, context));
   undo.push(documentedEvents(contents, context));
   undo.push(forgetWaitsWhenGone(contents, context));
+  undo.push(forgetPairingOnNavigation(contents, context));
   return () => {
     for (const step of undo.reverse()) safely(step);
   };
@@ -47,6 +48,35 @@ function forgetWaitsWhenGone(contents: WebContents, context: WrapContext): () =>
   return () => {
     contents.off('render-process-gone', forget);
     contents.off('destroyed', forget);
+  };
+}
+
+/**
+ * A document that is gone sends no more renderer records: its main-side ids still waiting for one
+ * (lost when the page unloaded before its preload's batch left) would otherwise pair, as `exact`, with
+ * the next document's messages. Cleared when a frame commits a new document (same-document navigations
+ * keep their preload and are not affected) and when the page is gone.
+ */
+function forgetPairingOnNavigation(contents: WebContents, context: WrapContext): () => void {
+  // (event, url, httpResponseCode, httpStatusText, isMainFrame, frameProcessId, frameRoutingId)
+  const onNavigate = (...args: unknown[]): void => {
+    const [, , , , isMainFrame, processId, routingId] = args;
+    // A new main document replaces every frame of the old one, wherever their processes were (a
+    // cross-process navigation also gets a new routing id, so the old frame's own key would be missed).
+    if (isMainFrame === true) context.correlation.clearPrefix(`${contents.id}:`);
+    else if (typeof processId === 'number' && typeof routingId === 'number')
+      context.correlation.clearPrefix(framePrefix(contents.id, processId, routingId));
+  };
+  const onGone = (): void => {
+    context.correlation.clearPrefix(`${contents.id}:`);
+  };
+  contents.on('did-frame-navigate', onNavigate);
+  contents.on('render-process-gone', onGone);
+  contents.on('destroyed', onGone);
+  return () => {
+    contents.off('did-frame-navigate', onNavigate);
+    contents.off('render-process-gone', onGone);
+    contents.off('destroyed', onGone);
   };
 }
 

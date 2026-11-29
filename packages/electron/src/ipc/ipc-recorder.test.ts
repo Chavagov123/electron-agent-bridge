@@ -2,11 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import { CorrelationQueue } from './correlation.js';
 import { queryIpc } from './ipc-query.js';
-import { IpcRecorder, SCHEMA_SAMPLES, UPLINK_CHANNEL } from './ipc-recorder.js';
+import { IpcRecorder, MAX_ERROR_CHARS, SCHEMA_SAMPLES, UPLINK_CHANNEL } from './ipc-recorder.js';
 
 const request = { kind: 'send', phase: 'request', side: 'main' } as const;
 
 describe('IpcRecorder', () => {
+  it('keeps main-side error text, clipped like the renderer side', () => {
+    const recorder = new IpcRecorder();
+    recorder.record({ channel: 'a', kind: 'handle', phase: 'error', side: 'main', error: 'x'.repeat(5_000) });
+    recorder.record({ channel: 'a', kind: 'handle', phase: 'error', side: 'main', error: 'ENOENT: no file' });
+    const [long, short] = recorder.query().items;
+    expect(long?.argShape).toHaveLength(MAX_ERROR_CHARS);
+    expect(short?.argShape).toBe('error: ENOENT: no file');
+  });
+
   it('records shapes, never values unless the channel is opted in, and redacts secrets', () => {
     const recorder = new IpcRecorder({ valueChannels: ['settings:*'], now: () => 7 });
     recorder.record({ ...request, channel: 'orders:save', payload: [{ id: 1, password: 'x' }] });

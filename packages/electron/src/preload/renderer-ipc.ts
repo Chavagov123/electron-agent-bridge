@@ -5,7 +5,7 @@
  * Bundled by scripts/build-preload.mjs into a self-contained script; it may only require `electron`
  * (sandboxed preloads cannot load anything else).
  */
-import { shapeOf } from '@electron-agent-bridge/core';
+import { clipChars, shapeOf } from '@electron-agent-bridge/core';
 import { contextBridge, ipcRenderer } from 'electron';
 
 /** One uplink message: records since the last one, how many did not fit, and which preload sent it. */
@@ -147,7 +147,7 @@ function install(renderer: Renderer): (record: UplinkRecord) => void {
         settle('response', shapeOf([value]));
       },
       (error: unknown) => {
-        settle('error', `error: ${messageOf(error)}`.slice(0, 500));
+        settle('error', clipChars(`error: ${messageOf(error)}`, 500));
       },
     );
     return result;
@@ -189,7 +189,7 @@ function installBridge(bridge: Bridge, push: (record: UplinkRecord) => void): vo
       try {
         result = fn.apply(this, args);
       } catch (error) {
-        report('error', `error: ${messageOf(error)}`.slice(0, 500));
+        report('error', clipChars(`error: ${messageOf(error)}`, 500));
         throw error;
       }
       if (typeof (result as { then?: unknown } | null)?.then === 'function') {
@@ -198,7 +198,7 @@ function installBridge(bridge: Bridge, push: (record: UplinkRecord) => void): vo
             report('response', shapeOf([value]));
           },
           (error: unknown) => {
-            report('error', `error: ${messageOf(error)}`.slice(0, 500));
+            report('error', clipChars(`error: ${messageOf(error)}`, 500));
           },
         );
       } else {
