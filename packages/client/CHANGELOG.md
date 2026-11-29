@@ -1,6 +1,14 @@
 # @electron-agent-bridge/client
 
 
+## 1.1.1
+
+### Patch Changes
+
+- Updated dependencies [97590f3]
+  - @electron-agent-bridge/core@1.1.1
+  - @electron-agent-bridge/electron@1.1.1
+
 ## 1.1.0
 
 First stable release: everything in 1.1.0-rc.0 (below).

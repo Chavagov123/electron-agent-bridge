@@ -168,6 +168,16 @@ describe('deltas', () => {
     for (let index = 0; index < 4; index++) snap(agent);
     expect(snap(agent, { mode: 'delta', since: oldest.cursor }).fullBecause).toBe('unknown-cursor');
   });
+
+  it('keeps the latest cursor of each scope while other scopes are snapshotted', () => {
+    setPage('<nav><button>A</button></nav><main><button>B</button></main>');
+    const page = snap(agent);
+    let nav = snap(agent, { root: { role: 'navigation' } });
+    for (let index = 0; index < 6; index++)
+      nav = snap(agent, { root: { role: 'navigation' }, mode: 'delta', since: nav.cursor });
+    expect(nav.kind).toBe('unchanged');
+    expect(snap(agent, { mode: 'delta', since: page.cursor }).kind).toBe('unchanged');
+  });
 });
 
 describe('find', () => {

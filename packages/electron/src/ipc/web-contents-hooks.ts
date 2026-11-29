@@ -1,8 +1,11 @@
 import type { WebContents } from 'electron';
 
-import { safely, wrapIpcTarget, type IpcTarget, type WrapContext } from './ipc-main-wrapper.js';
+import { framePrefix, safely, wrapIpcTarget, type IpcTarget, type WrapContext } from './ipc-main-wrapper.js';
 
 type Send = (this: unknown, ...args: unknown[]) => unknown;
+
+/** Frames of one page with a navigation started and not yet committed (more is a page in a storm). */
+const MAX_STARTED = 64;
 
 interface Hooked {
   readonly ipc?: IpcTarget;
@@ -31,6 +34,7 @@ export function hookWebContents(contents: WebContents, context: WrapContext): ()
   undo.push(wrapOutbound(contents, page, context));
   undo.push(documentedEvents(contents, context));
   undo.push(forgetWaitsWhenGone(contents, context));
+  undo.push(forgetPairingOnNavigation(contents, context));
   return () => {
     for (const step of undo.reverse()) safely(step);
   };
@@ -47,6 +51,59 @@ function forgetWaitsWhenGone(contents: WebContents, context: WrapContext): () =>
   return () => {
     contents.off('render-process-gone', forget);
     contents.off('destroyed', forget);
+  };
+}
+
+/**
+ * A document that is gone sends no more renderer records: its main-side ids still waiting for one
+ * (lost when the page unloaded before its preload's batch left) would otherwise pair, as `exact`, with
+ * the next document's messages. Cleared when a frame commits a new document (same-document navigations
+ * keep their preload and are not affected) and when the page is gone. Only the ids queued before that
+ * navigation started go: the new document's preload can run, and send, before main hears of the commit.
+ */
+function forgetPairingOnNavigation(contents: WebContents, context: WrapContext): () => void {
+  // Per frame prefix: the queue's mark when its cross-document navigation started.
+  const started = new Map<string, number>();
+  const prefixOf = (isMainFrame: unknown, processId: unknown, routingId: unknown): string | undefined => {
+    // A new main document replaces every frame of the old one, wherever their processes were.
+    if (isMainFrame === true) return `${contents.id}:`;
+    return typeof processId === 'number' && typeof routingId === 'number'
+      ? framePrefix(contents.id, processId, routingId)
+      : undefined;
+  };
+  // (details, url, isInPlace, isMainFrame, frameProcessId, frameRoutingId)
+  const onStart = (...args: unknown[]): void => {
+    const [, , isInPlace, isMainFrame, processId, routingId] = args;
+    if (isInPlace === true) return;
+    const prefix = prefixOf(isMainFrame, processId, routingId);
+    if (prefix === undefined) return;
+    // Navigations that never commit leave their mark behind: bounded, oldest first.
+    if (started.size >= MAX_STARTED) started.delete(started.keys().next().value ?? prefix);
+    started.set(prefix, context.correlation.mark());
+  };
+  // (event, url, httpResponseCode, httpStatusText, isMainFrame, frameProcessId, frameRoutingId)
+  const onNavigate = (...args: unknown[]): void => {
+    const [, , , , isMainFrame, processId, routingId] = args;
+    const prefix = prefixOf(isMainFrame, processId, routingId);
+    const mark = prefix === undefined ? undefined : started.get(prefix);
+    // No start seen (a cross-process subframe gets a new routing id): keep its ids, as before.
+    if (prefix === undefined || mark === undefined) return;
+    started.delete(prefix);
+    context.correlation.clearPrefix(prefix, mark);
+  };
+  const onGone = (): void => {
+    started.clear();
+    context.correlation.clearPrefix(`${contents.id}:`);
+  };
+  contents.on('did-start-navigation', onStart);
+  contents.on('did-frame-navigate', onNavigate);
+  contents.on('render-process-gone', onGone);
+  contents.on('destroyed', onGone);
+  return () => {
+    contents.off('did-start-navigation', onStart);
+    contents.off('did-frame-navigate', onNavigate);
+    contents.off('render-process-gone', onGone);
+    contents.off('destroyed', onGone);
   };
 }
 

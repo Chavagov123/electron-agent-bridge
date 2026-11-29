@@ -51,6 +51,7 @@ ipcMain.removeHandler('rm:handler');
 ipcMain.handle('rm:handler', () => 'second');
 ipcMain.handle('settings:save', (_event, settings) => Object.keys(settings).sort());
 ipcMain.on('burst:item', () => undefined);
+ipcMain.on('boot:hello', () => undefined);
 
 /** Main ↔ utility process messages, then a MessagePort between them; returns what main received. */
 function processes() {
@@ -100,6 +101,11 @@ runFixture(async () => {
       setTimeout(() => page('window.api.late()'), 300);
       return true;
     },
+    reload: () =>
+      new Promise((resolve) => {
+        window.webContents.once('did-finish-load', () => resolve(true));
+        window.webContents.reload();
+      }),
     burst: () => page('window.api.burst(300)'),
     flood: () => page('window.api.burst(5000)'),
     processes,

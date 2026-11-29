@@ -14,6 +14,13 @@ export function utf8Length(text: string): number {
   return bytes;
 }
 
+/** The first `max` UTF-16 units of `text`, never ending in half a surrogate pair (one emoji is two units). */
+export function clipChars(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const end = max > 0 && isHighSurrogate(text.charCodeAt(max - 1)) ? max - 1 : max;
+  return text.slice(0, end);
+}
+
 function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
 }

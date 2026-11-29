@@ -120,4 +120,4 @@ export {
   truncatedLimitation,
 } from './result/limitations.js';
 export { anyGlobMatcher, globMatcher } from './util/glob.js';
-export { jsonByteSize, utf8Length } from './util/utf8.js';
+export { clipChars, jsonByteSize, utf8Length } from './util/utf8.js';

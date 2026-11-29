@@ -2,6 +2,9 @@
 // The app's own preload: a typical contextBridge API over ipcRenderer.
 const { contextBridge, ipcRenderer } = require('electron');
 
+// At load, before the page runs: what a preload asking for its config does on every (re)load.
+ipcRenderer.send('boot:hello', 1);
+
 contextBridge.exposeInMainWorld('api', {
   add: (a, b) => ipcRenderer.invoke('math:add', a, b),
   slow: (ms) => ipcRenderer.invoke('math:slow', ms),

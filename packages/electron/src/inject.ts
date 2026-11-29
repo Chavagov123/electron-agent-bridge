@@ -16,6 +16,7 @@ import {
 } from '@electron-agent-bridge/core';
 
 import type { BridgeOptions, BridgeStatus, enableAgentBridge as EnableAgentBridge } from './index.js';
+import { resolvesTo, tokenize, withoutRequireOf } from './launch-env.js';
 
 /** Stages the launcher reads from the status file. */
 export type LaunchStage = 'loaded' | 'enabled' | 'off' | 'started' | 'failed';
@@ -178,8 +179,32 @@ function scrubEnvironment(): void {
   const entry = process.env['EAB_LAUNCH_REQUIRE'];
   for (const key of LAUNCH_ENV_KEYS) Reflect.deleteProperty(process.env, key);
   const options = process.env['NODE_OPTIONS'];
-  if (options === undefined || entry === undefined || entry === '') return;
-  const rest = options.replace(entry, '').trim();
-  if (rest === '') Reflect.deleteProperty(process.env, 'NODE_OPTIONS');
-  else process.env['NODE_OPTIONS'] = rest;
+  if (options === undefined) return;
+  const own = typeof __filename === 'string' ? __filename : undefined;
+  const rest =
+    entry === undefined || entry === ''
+      ? // Set by hand (no launcher): remove only a `--require` that resolves to this very file.
+        own === undefined
+        ? options
+        : withoutRequireOf(options, (spec) => resolvesTo(spec, own))
+      : withoutLauncherEntry(options, entry, own);
+  if (rest === undefined || rest === '') Reflect.deleteProperty(process.env, 'NODE_OPTIONS');
+  else if (rest !== options) process.env['NODE_OPTIONS'] = rest;
+}
+
+/**
+ * The launcher's exact entry, removed as a whole option (never from inside another option's quoted
+ * value); the plain text removal of earlier versions stays as the fallback.
+ */
+function withoutLauncherEntry(options: string, entry: string, own: string | undefined): string | undefined {
+  const [flag, path, ...extra] = tokenize(entry);
+  if (flag !== undefined && path !== undefined && extra.length === 0) {
+    const spec = path.value;
+    const byToken = withoutRequireOf(
+      options,
+      (candidate) => candidate === spec || (own !== undefined && resolvesTo(candidate, own)),
+    );
+    if (byToken !== options) return byToken;
+  }
+  return options.replace(entry, '').trim();
 }

@@ -1,7 +1,7 @@
 import type { IpcEvent } from '@electron-agent-bridge/core';
 
 import type { CorrelationQueue } from './correlation.js';
-import { keyOf, safely, senderOf } from './ipc-main-wrapper.js';
+import { framePrefix, keyOf, safely, senderOf } from './ipc-main-wrapper.js';
 import type { IpcRecorder } from './ipc-recorder.js';
 
 const MAX_BATCH = 500;
@@ -18,6 +18,7 @@ interface UplinkEvent {
     getLastWebPreferences?: () => { contextIsolation?: boolean } | null;
   };
   readonly frameId?: number;
+  readonly processId?: number;
 }
 
 export interface UplinkContext {
@@ -45,7 +46,7 @@ export function createUplinkHandler(context: UplinkContext): (event: UplinkEvent
         if (record) recordOne(record, event, trust, parsed.instance);
       }
       if (parsed.dropped > 0 || parsed.records.length > MAX_BATCH) {
-        context.correlation.clearPrefix(`${event.sender?.id ?? '?'}:${event.frameId ?? '?'}:`);
+        context.correlation.clearPrefix(framePrefix(event.sender?.id, event.processId, event.frameId));
       }
     });
   };

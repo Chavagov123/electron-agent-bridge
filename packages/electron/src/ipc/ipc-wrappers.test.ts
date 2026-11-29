@@ -252,7 +252,7 @@ describe('uplink', () => {
   it('pairs renderer requests with main ones, keeps response ids, and validates every record', () => {
     const recorder = new IpcRecorder();
     const correlation = new CorrelationQueue();
-    correlation.push('3:1:math:add', 'c-main');
+    correlation.push('3:?:1:math:add', 'c-main');
     const handle = createUplinkHandler({ recorder, correlation });
     const sender = { id: 3, getLastWebPreferences: () => ({ contextIsolation: true }) };
     const batch = (records: unknown[], dropped = 0) => ({ instance: 'i1', dropped, records });
@@ -307,11 +307,11 @@ describe('uplink', () => {
     expect(firstReply?.corr).toBe(first?.corr);
     expect(secondReply?.corr).toBe(second?.corr);
     expect(first?.corr).not.toBe(second?.corr);
-    correlation.push('3:1:b', 'c-stale');
-    correlation.push('3:2:b', 'c-other-frame');
+    correlation.push('3:?:1:b', 'c-stale');
+    correlation.push('3:?:2:b', 'c-other-frame');
     handle({ sender, frameId: 1 }, { instance: 'main', dropped: 4, records: [] });
-    expect(correlation.take('3:1:b')).toBeUndefined();
-    expect(correlation.take('3:2:b')).toBe('c-other-frame');
+    expect(correlation.take('3:?:1:b')).toBeUndefined();
+    expect(correlation.take('3:?:2:b')).toBe('c-other-frame');
   });
 });
 
@@ -319,7 +319,7 @@ describe('uplink bridge calls', () => {
   it('records contextBridge calls as exact pairs, without taking a main-side request id', () => {
     const recorder = new IpcRecorder();
     const correlation = new CorrelationQueue();
-    correlation.push('3:1:bridge:api.save', 'c-main');
+    correlation.push('3:?:1:bridge:api.save', 'c-main');
     const handle = createUplinkHandler({ recorder, correlation });
     const records = [
       {
@@ -346,7 +346,7 @@ describe('uplink bridge calls', () => {
       'exact',
     ]);
     expect(response?.corr).toBe(request?.corr);
-    expect(correlation.take('3:1:bridge:api.save')).toBe('c-main');
+    expect(correlation.take('3:?:1:bridge:api.save')).toBe('c-main');
   });
 });
 
@@ -433,5 +433,60 @@ describe('hookWebContents', () => {
     expect(contents.listenerCount('frame-created')).toBe(0);
     contents.send('after');
     expect(recorder.query({ channel: 'after' }).items).toEqual([]);
+  });
+
+  it('forgets ids still waiting for a document that is gone, and only its own', () => {
+    const correlation = new CorrelationQueue();
+    const context: WrapContext = {
+      recorder: new IpcRecorder(),
+      correlation,
+      seen: new WeakSet(),
+      syncEvents: new WeakSet(),
+      proxies: new WeakMap(),
+      wrapped: new WeakSet(),
+      recording: { value: true },
+    };
+    const page = Object.assign(new EventEmitter(), { id: 4, send: () => undefined });
+    const unhook = hookWebContents(page as never, context);
+    const start = (isMainFrame: boolean, processId: number, routingId: number, inPlace = false): void => {
+      page.emit('did-start-navigation', {}, 'file:///b.html', inPlace, isMainFrame, processId, routingId);
+    };
+    const navigate = (isMainFrame: boolean, processId: number, routingId: number): void => {
+      page.emit('did-frame-navigate', {}, 'file:///b.html', 200, 'OK', isMainFrame, processId, routingId);
+    };
+    correlation.push('4:9:1:save', 'main-frame');
+    correlation.push('4:9:3:save', 'subframe');
+    // An out-of-process iframe with the same routing id as the subframe, in another renderer.
+    correlation.push('4:12:3:save', 'oopif');
+    correlation.push('5:9:1:save', 'other-page');
+    // The OOPIF commits a new document: only its own ids go.
+    start(false, 12, 3);
+    navigate(false, 12, 3);
+    expect(correlation.take('4:12:3:save')).toBeUndefined();
+    expect(correlation.take('4:9:3:save')).toBe('subframe');
+    correlation.push('4:12:3:save', 'new-oopif-doc');
+    expect(correlation.take('4:12:3:save')).toBe('new-oopif-doc');
+    // A same-document navigation keeps everything; a commit without a start seen keeps everything.
+    correlation.push('4:9:3:save', 'kept');
+    start(false, 9, 3, true);
+    navigate(false, 9, 3);
+    expect(correlation.take('4:9:3:save')).toBe('kept');
+    // A new main document (possibly in a new process, with a new routing id) replaces every frame.
+    correlation.push('4:9:3:save', 'subframe-again');
+    correlation.push('4:9:1:save', 'old-doc');
+    start(true, 9, 1);
+    // The new document's preload sends before main hears of the commit: that id stays.
+    correlation.push('4:15:7:save', 'new-doc-preload');
+    navigate(true, 15, 7);
+    expect(correlation.take('4:9:1:save')).toBeUndefined();
+    expect(correlation.take('4:9:3:save')).toBeUndefined();
+    expect(correlation.take('4:15:7:save')).toBe('new-doc-preload');
+    correlation.push('4:15:7:save', 'left');
+    page.emit('destroyed');
+    expect(correlation.take('4:15:7:save')).toBeUndefined();
+    expect(correlation.take('5:9:1:save')).toBe('other-page');
+    unhook();
+    expect(page.listenerCount('did-frame-navigate')).toBe(0);
+    expect(page.listenerCount('did-start-navigation')).toBe(0);
   });
 });
