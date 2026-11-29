@@ -51,8 +51,9 @@ function classify(key: string): DataKeyKind | undefined {
 }
 
 /**
- * One pass over the characters. A URL is `scheme://`; a path starts like one (`/`, `\`, `.`, `~`, a drive
- * letter) or has at least two separators, so single-slash field names (`text/plain`, `km/h`) stay names.
+ * One pass over the characters. A URL is `scheme://`; a path has a backslash, starts like one (`/`, `.`,
+ * `~`, a drive letter) or has at least two slashes, so single-slash field names (`text/plain`, `km/h`) stay
+ * names.
  * `@` makes a candidate email.
  */
 function scan(key: string): 'path' | 'url' | 'at' | undefined {
@@ -63,7 +64,9 @@ function scan(key: string): 'path' | 'url' | 'at' | undefined {
     const code = key.charCodeAt(index);
     // Letters, digits and `_` (almost every character of a field name) are never of interest.
     if (code > AT ? code !== BACKSLASH : code >= DIGIT_0 && code <= DIGIT_9) continue;
-    if (code === SLASH || code === BACKSLASH) {
+    // No field name has a backslash: any one makes a (Windows) path, `src\plan.ts` included.
+    if (code === BACKSLASH) return 'path';
+    if (code === SLASH) {
       if (isUrlAt(key, colon, index)) return 'url';
       separators++;
       if (separators >= 2 || startsLikePath(key, colon)) return 'path';

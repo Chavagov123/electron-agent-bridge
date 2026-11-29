@@ -47,7 +47,8 @@ cannot be read, each strategy is tried and a failure names the likely fuse.
 is given. The app's output goes to a log file whose path the launcher reports; nothing of the bridge
 (`NODE_OPTIONS`, `EAB_*`, a debug port) is left for the app's own child processes. That holds when you
 set `NODE_OPTIONS=--require …/inject` yourself too: the inject removes only the `--require` that resolves
-to its own file and keeps every other option exactly as written.
+to its own file and keeps every other option exactly as written. A consequence: an app that restarts
+itself with `app.relaunch()` comes back without the bridge; reconnect by launching it again.
 
 ## Attach (1.1: renderers of a running app, nothing in the app)
 

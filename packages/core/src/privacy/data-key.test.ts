@@ -13,6 +13,7 @@ describe('dataKeyKind', () => {
     expect(dataKeyKind('~/notes.md')).toBe('path');
     expect(dataKeyKind('D:/notes.md')).toBe('path');
     expect(dataKeyKind('notes/2024/a.md')).toBe('path');
+    expect(dataKeyKind('src\\secret-plan.ts')).toBe('path');
     expect(dataKeyKind('https://example.com/a')).toBe('url');
     expect(dataKeyKind('me@example.com')).toBe('email');
     expect(dataKeyKind('a@b.co')).toBe('email');

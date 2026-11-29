@@ -9,21 +9,21 @@ interface Token {
 }
 
 /**
- * Split NODE_OPTIONS the way Node does: on whitespace, with double quotes grouping and a backslash
- * escaping the next character inside quotes.
+ * Split NODE_OPTIONS the way Node does: on spaces only (a tab is part of a token), with double quotes
+ * grouping and a backslash escaping the next character inside quotes.
  */
 export function tokenize(options: string): Token[] {
   const tokens: Token[] = [];
   let index = 0;
   while (index < options.length) {
-    while (index < options.length && /\s/.test(options.charAt(index))) index++;
+    while (index < options.length && options.charAt(index) === ' ') index++;
     if (index >= options.length) break;
     const start = index;
     let value = '';
     let quoted = false;
     while (index < options.length) {
       const char = options.charAt(index);
-      if (!quoted && /\s/.test(char)) break;
+      if (!quoted && char === ' ') break;
       if (char === '"') {
         quoted = !quoted;
       } else if (quoted && char === '\\' && index + 1 < options.length) {

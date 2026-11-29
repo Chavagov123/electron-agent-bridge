@@ -9,7 +9,11 @@ import { resolvesTo, tokenize, withoutRequireOf } from './launch-env.js';
 const ours = (spec: string): boolean => spec.endsWith('inject.cjs');
 
 describe('tokenize', () => {
-  it('splits like Node: whitespace, double quotes, backslash escapes inside quotes', () => {
+  it('keeps a tab inside its token, as Node splits on spaces only', () => {
+    expect(tokenize('--a\t--b c').map((token) => token.raw)).toEqual(['--a\t--b', 'c']);
+  });
+
+  it('splits like Node: spaces, double quotes, backslash escapes inside quotes', () => {
     expect(tokenize('  --a  "b c"  "d\\"e" f')).toEqual([
       { raw: '--a', value: '--a' },
       { raw: '"b c"', value: 'b c' },

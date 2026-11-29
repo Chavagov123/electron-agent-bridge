@@ -137,6 +137,27 @@ describe.each(versionModes())('IPC capture on Electron %s (%s mode)', (electron,
     expect(on('page:only').some((event) => event.side === 'main' && event.kind === 'handle')).toBe(true);
   });
 
+  it('pairs what a preload sends at load exactly, across reloads', async () => {
+    const { bridge, app: launched } = await connected();
+    await launched.command('reload');
+    await launched.command('reload');
+    // The renderer's records arrive in batches: wait for the last load's.
+    const hello = async () =>
+      (await bridge.call('ipc.query', { channel: 'boot:hello', limit: 50 })).data.items;
+    await waitFor(async () => (await hello()).filter((event) => event.side === 'renderer').length >= 3, {
+      what: 'renderer records of three loads',
+    });
+    const events = await hello();
+    const mainIds = new Set(events.filter((event) => event.side === 'main').map((event) => event.corr));
+    const renderer = events.filter((event) => event.side === 'renderer');
+    expect(renderer.length).toBeGreaterThanOrEqual(3);
+    // Each paired with its own main-side record: a navigation never forgets the new document's ids.
+    for (const event of renderer) {
+      expect(event.corr).toBeDefined();
+      expect(mainIds.has(event.corr)).toBe(true);
+    }
+  });
+
   it('keeps values out unless the app opted the channel in, redacting secrets', async () => {
     const { bridge, app: launched } = await connected();
     await launched.command('scenario');
