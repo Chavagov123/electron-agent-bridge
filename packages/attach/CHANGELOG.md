@@ -1,6 +1,17 @@
 # @electron-agent-bridge/attach
 
 
+## 1.1.2
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies [e537ec5]
+  - @electron-agent-bridge/client@1.1.2
+  - @electron-agent-bridge/core@1.1.2
+  - @electron-agent-bridge/engine@1.1.2
+  - @electron-agent-bridge/page-agent@1.1.2
+
 ## 1.1.1
 
 ### Patch Changes
