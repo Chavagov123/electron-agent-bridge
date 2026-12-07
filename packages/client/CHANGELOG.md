@@ -1,6 +1,15 @@
 # @electron-agent-bridge/client
 
 
+## 1.1.2
+
+### Patch Changes
+
+- Dependencies: `@modelcontextprotocol/sdk` 1.32.2 and `yaml` 2.9.1.
+- Updated dependencies [e537ec5]
+  - @electron-agent-bridge/core@1.1.2
+  - @electron-agent-bridge/electron@1.1.2
+
 ## 1.1.1
 
 ### Patch Changes
