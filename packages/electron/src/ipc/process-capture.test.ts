@@ -47,8 +47,9 @@ describe('UtilityCapture', () => {
   it('records what main posts and what the child sends back, and delegates unchanged', () => {
     const { module, children, recorder, logs, capture } = utilitySetup();
     capture.start();
-    const child = module.fork('/app/worker.js', [], { serviceName: 'worker' }) as FakeChild;
-    expect(child).toBe(children[0]);
+    const forked = module.fork('/app/worker.js', [], { serviceName: 'worker' });
+    const child = children[0]!;
+    expect(forked).toBe(child);
     child.pid = 77;
     child.emit('spawn');
     child.postMessage({ job: 1 });
@@ -95,10 +96,11 @@ describe('UtilityCapture', () => {
   });
 
   it('names children by module file without a service name, and stops recording after stop', () => {
-    const { module, recorder, recording, capture } = utilitySetup();
+    const { module, children, recorder, recording, capture } = utilitySetup();
     const original = module.fork;
     capture.start();
-    const child = module.fork('/app/jobs/runner.js') as FakeChild;
+    module.fork('/app/jobs/runner.js');
+    const child = children[0]!;
     child.postMessage('a');
     capture.stop();
     expect(module.fork).toBe(original);

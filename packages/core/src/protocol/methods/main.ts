@@ -50,7 +50,7 @@ export const mainMethods = {
         path: z.array(z.string().max(256)).min(1).max(10).optional(),
       })
       .refine((params) => (params.id === undefined) !== (params.path === undefined), {
-        message: 'pass exactly one of id or path',
+        error: 'pass exactly one of id or path',
       }),
     data: z.object({ label: z.string() }),
     capability: 'interact',

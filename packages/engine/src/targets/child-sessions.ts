@@ -124,6 +124,8 @@ export class ChildSessionTransport implements CdpTransport {
 
 interface Followed {
   readonly child: ChildTarget;
+  /** The child's own transport, closed with a reason when its session detaches. */
+  readonly transport: ChildSessionTransport;
   readonly handled: Disposable;
 }
 
@@ -259,6 +261,7 @@ export class ChildSessions {
     const nested = this.watch(child.id, childTransport);
     this.#children.set(attached.sessionId, {
       child,
+      transport: childTransport,
       handled: {
         dispose: () => {
           nested.dispose();
@@ -277,7 +280,7 @@ export class ChildSessions {
     const followed = this.#children.get(sessionId);
     if (!followed) return;
     this.#children.delete(sessionId);
-    (followed.child.transport as ChildSessionTransport).markClosed(reason);
+    followed.transport.markClosed(reason);
     followed.handled.dispose();
     // Another page still has a session to it: follow it there.
     const next = this.#standby.findIndex(

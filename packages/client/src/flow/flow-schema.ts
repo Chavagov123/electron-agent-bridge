@@ -31,7 +31,7 @@ export const EXPECTATIONS = {
     state: z.strictObject({
       store: z.string().max(128).optional(),
       path: z.string().max(500),
-      equals: z.unknown().refine((value) => value !== undefined, { message: 'equals is required' }),
+      equals: z.unknown().refine((value) => value !== undefined, { error: 'equals is required' }),
     }),
   }),
   /** IPC since the flow started: at least `min` (default 1) messages on the channel glob. */
