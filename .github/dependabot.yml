@@ -17,6 +17,9 @@ updates:
       # The e2e suite pins the Electron majors it tests; new majors are added on purpose.
       - dependency-name: electron
         update-types: [version-update:semver-major]
+      # Types match the oldest supported Node (engines: >=22): newer majors would allow APIs it lacks.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     schedule:

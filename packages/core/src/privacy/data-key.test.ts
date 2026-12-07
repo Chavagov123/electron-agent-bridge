@@ -85,4 +85,10 @@ describe('data-like keys in shapes', () => {
     expect(text).toBe('{open: boolean, [path]: {size: number, dirty?: boolean}}');
     expect(text).not.toContain('Users');
   });
+
+  it('treats keys named like Object.prototype members as ordinary fields', () => {
+    const hostile = JSON.parse('{"__proto__": {"x": 1}, "node": 2}') as unknown;
+    const node = mergeShape(shapeTreeOf(hostile), shapeTreeOf({ toString: 'a', node: 3 }));
+    expect(renderShape(node)).toBe('{__proto__?: {x: number}, node: number, toString?: string}');
+  });
 });

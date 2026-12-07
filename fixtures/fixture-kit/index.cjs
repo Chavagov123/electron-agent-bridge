@@ -174,6 +174,8 @@ function runFixture(start) {
     .catch((error) => {
       process.stderr.write(`fixture failed to start: ${error && error.stack}\n`);
       app.exit(1);
+      // app.exit() occasionally leaves the process running (seen once on Linux, Electron 45.6): end it.
+      setTimeout(() => process.exit(1), 2_000).unref();
     });
 }
 

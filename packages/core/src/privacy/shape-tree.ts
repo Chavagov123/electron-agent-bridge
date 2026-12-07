@@ -96,7 +96,8 @@ function inferArray(value: readonly unknown[], walk: InferWalk): ShapeNode {
 
 /** The same keys as always are looked at (the first MAX_KEYS); data-like ones fold into one index. */
 function inferObject(value: object, prototype: unknown, walk: InferWalk): ShapeNode {
-  const keys: Record<string, ShapeField> = {};
+  // No prototype: payload keys such as `__proto__` or `toString` are fields like any other.
+  const keys = Object.create(null) as Record<string, ShapeField>;
   const names = Object.keys(value);
   let index: { kind: string; node: ShapeNode } | undefined;
   for (const key of names.length > MAX_KEYS ? names.slice(0, MAX_KEYS) : names) {
@@ -149,7 +150,8 @@ function mergeTuples(a: Of<'tuple'>, b: Of<'tuple'>): ShapeNode {
 }
 
 function mergeObjects(a: Of<'object'>, b: Of<'object'>): ShapeNode {
-  const keys: Record<string, ShapeField> = {};
+  // No prototype: payload keys such as `__proto__` or `toString` are fields like any other.
+  const keys = Object.create(null) as Record<string, ShapeField>;
   const all = [...new Set([...Object.keys(a.keys), ...Object.keys(b.keys)])];
   for (const key of all.slice(0, MAX_KEYS)) keys[key] = mergeField(a.keys[key], b.keys[key]);
   const more = a.more === true || b.more === true || all.length > MAX_KEYS;

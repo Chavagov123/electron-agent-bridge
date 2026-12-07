@@ -24,6 +24,10 @@ import type { CdpTransport, Disposable } from '../ports/cdp-transport.js';
 import type { Clock } from '../ports/clock.js';
 import { Gaps, type PageRange } from '../observe/gaps.js';
 
+/** How often, and how far apart, a page is asked to start recording (2 s in all). */
+const START_ATTEMPTS = 20;
+const START_RETRY_MS = 100;
+
 const BindingCalled = z.object({ name: z.string(), payload: z.string().max(16_384) });
 const Reported = z.object({
   action: ActionSchema,
@@ -187,9 +191,20 @@ export class InputRecorder {
   async #startIn(targetId: string, transport: CdpTransport): Promise<void> {
     if (!transport.attached) return;
     this.#arm(targetId, transport);
-    await this.#client(targetId, transport)
-      .invoke('recordStart', [])
-      .catch(() => undefined);
+    const client = this.#client(targetId, transport);
+    // The binding and the agent are set up without waiting, and a page that has just loaded may not
+    // have them yet: the agent says `false` (no binding) or is not there. Ask until it records, so a
+    // user's first actions are not lost while `record.start` reports success.
+    for (let attempt = 1; attempt <= START_ATTEMPTS; attempt++) {
+      const started = await client.invoke<unknown>('recordStart', []).catch(() => false);
+      if (started === true || !this.#canStart(transport)) return;
+      if (attempt < START_ATTEMPTS) await this.#deps.clock.sleep(START_RETRY_MS);
+    }
+  }
+
+  /** Read afresh on each attempt: `stop()` or a detach may happen during the wait. */
+  #canStart(transport: CdpTransport): boolean {
+    return this.#active && transport.attached;
   }
 
   /** The binding for this and every later document; the agent installs itself in each (fire-and-forget). */

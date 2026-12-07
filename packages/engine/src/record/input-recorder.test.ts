@@ -102,6 +102,29 @@ describe('InputRecorder', () => {
     expect(recorder.query().recording).toBe(false);
   });
 
+  it('keeps asking a page that is not ready yet until it records, and gives up in bounded time', async () => {
+    let answers = [false, false, true];
+    const page = new FakeAgentPage(
+      agentWith({ recordStart: () => answers.shift() ?? false, recordStop: () => true }),
+    );
+    page.handle('Runtime.addBinding', () => ({}));
+    page.handle('Page.addScriptToEvaluateOnNewDocument', () => ({ identifier: '1' }));
+    const clock = new FakeClock();
+    const recorder = new InputRecorder({ pool: new AgentPool(bundle), clock });
+    recorder.watch('wc1', page);
+    const before = clock.now();
+    await recorder.start();
+    expect(clock.now() - before).toBe(200);
+    binding(page, click('Save'));
+    expect(recorder.query().items).toHaveLength(1);
+    // A page that never can (no binding in its world) delays start by at most 2 s.
+    answers = [];
+    await recorder.stop();
+    const again = clock.now();
+    await recorder.start();
+    expect(clock.now() - again).toBe(1_900);
+  });
+
   it('arms pages created while recording and again after a re-attach', async () => {
     const { page, recorder } = setup();
     await recorder.start();
