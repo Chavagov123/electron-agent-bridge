@@ -360,6 +360,12 @@ importers:
       '@electron-agent-bridge/core':
         specifier: workspace:*
         version: link:../core
+      mobx6:
+        specifier: npm:mobx@6.13.5
+        version: mobx@6.13.5
+      mobx7:
+        specifier: npm:mobx@7.1.7
+        version: mobx@7.1.7
 
 packages:
 
@@ -2401,6 +2407,9 @@ packages:
 
   mobx@6.13.5:
     resolution: {integrity: sha512-/HTWzW2s8J1Gqt+WmUj5Y0mddZk+LInejADc79NJadrWla3rHzmRHki/mnEUH1AvOmbNTZ1BRbKxr8DSgfdjMA==}
+
+  mobx@7.1.7:
+    resolution: {integrity: sha512-fzFPm0u0xHxrAyjFsjfA/a99JgyvLh8R/bnTe7uD37cwbO5O7OUrv/e6Q4rlYdBGCf3rR/pVvh1OVMPF10ghng==}
 
   mri@1.2.0:
     resolution: {integrity: sha512-tzzskb3bG8LvYGFF/mDTpq3jpI6Q9wc3LEmBaghu+DdCssd1FakN7Bc0hVNmEyGq1bq3RgfkCb3cmQLpNPOroA==}
@@ -5185,6 +5194,8 @@ snapshots:
   minimist@1.2.8: {}
 
   mobx@6.13.5: {}
+
+  mobx@7.1.7: {}
 
   mri@1.2.0: {}
 
