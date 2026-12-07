@@ -255,8 +255,8 @@ importers:
         specifier: 0.28.2
         version: 0.28.2
       mobx:
-        specifier: 6.13.5
-        version: 6.13.5
+        specifier: 7.1.8
+        version: 7.1.8
       zustand:
         specifier: 5.1.0
         version: 5.1.0(immer@11.2.14)(react@19.3.1)
@@ -2399,8 +2399,8 @@ packages:
   minimist@1.2.8:
     resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
 
-  mobx@6.13.5:
-    resolution: {integrity: sha512-/HTWzW2s8J1Gqt+WmUj5Y0mddZk+LInejADc79NJadrWla3rHzmRHki/mnEUH1AvOmbNTZ1BRbKxr8DSgfdjMA==}
+  mobx@7.1.8:
+    resolution: {integrity: sha512-jKBLu8+6ok7eNuN4mmUT29VsSUnAsK+vNPzXF8uJ1qmlaiUGTgHo2CFGfRoNUsDhq5ctKVZhV0R3S7elrEDZww==}
 
   mri@1.2.0:
     resolution: {integrity: sha512-tzzskb3bG8LvYGFF/mDTpq3jpI6Q9wc3LEmBaghu+DdCssd1FakN7Bc0hVNmEyGq1bq3RgfkCb3cmQLpNPOroA==}
@@ -5184,7 +5184,7 @@ snapshots:
 
   minimist@1.2.8: {}
 
-  mobx@6.13.5: {}
+  mobx@7.1.8: {}
 
   mri@1.2.0: {}
 
