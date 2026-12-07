@@ -25,7 +25,7 @@ export const LocatorSchema = z
       locator.role !== undefined ||
       locator.text !== undefined ||
       locator.css !== undefined,
-    { message: 'a locator needs ref, role, text or css' },
+    { error: 'a locator needs ref, role, text or css' },
   );
 export type Locator = z.infer<typeof LocatorSchema>;
 

@@ -21,7 +21,7 @@ export const WaitConditionSchema = z.discriminatedUnion('kind', [
     store: z.string().max(128).optional(),
     path: z.string().max(500),
     /** Compared as JSON with the value as read: redacted (`"[redacted]"`) and bounded like `state.read`. */
-    equals: z.unknown().refine((value) => value !== undefined, { message: 'equals is required' }),
+    equals: z.unknown().refine((value) => value !== undefined, { error: 'equals is required' }),
   }),
 ]);
 export type WaitCondition = z.infer<typeof WaitConditionSchema>;

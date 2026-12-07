@@ -40,6 +40,8 @@ class FakeContents extends EventEmitter {
   }
 }
 
+// A structural stand-in for Electron's Debugger, which tests cannot construct.
+// eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
 const asDebugger = (fake: FakeDebugger): Debugger => fake;
 const nextTick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
