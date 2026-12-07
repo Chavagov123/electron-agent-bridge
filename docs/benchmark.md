@@ -106,6 +106,52 @@ driver's tools:
 It records success, turns, tool calls, and input and output tokens. It is billed and needs credentials
 (`ant auth login`, or `ANTHROPIC_API_KEY`). It has not been run for these results yet.
 
+## Local task packs (apps installed on this machine)
+
+You can benchmark an app that isn't in this repository, without committing anything about it.
+`EAB_BENCH_PACK=<file.mjs>` loads a task pack. Its default export lists:
+
+- **apps:** how to start each app (executable, arguments, working directory);
+- **tasks:** goal, success check, and optional `readyText`;
+- **scripts:** one per driver; see `e2e/bench/pack.ts`.
+
+Keep packs in the git-ignored `.eab-bench-local/` folder. Two options cover real apps:
+
+- **`sandbox: true`** is for apps that write outside their Electron profile (logs under `appData`, files
+  under `LOCALAPPDATA` or Documents). A small preload, `e2e/bench/sandbox.cjs`, is loaded through
+  `NODE_OPTIONS`. When the app first loads `electron`, the preload points every per-user path at the
+  throwaway directory, and `APPDATA` and `LOCALAPPDATA` point there too. Check it by listing the app's
+  real folders before and after a run.
+- **`seed`** starts each launch from a saved state, such as a profile that is already logged in. Some
+  apps store absolute paths, so the seed is restored into one fixed sandbox directory before every
+  launch, and launches run one at a time. Large read-only downloads can be linked instead of copied.
+
+### What a large production app showed
+
+The pack was a business accounting app on Electron 42, with about 900 elements and 1.5 MB of HTML per
+screen. There were two tasks: reading a value from a custom title-bar menu, and adding a product item
+(checked in the app's own database). Each ran 3 times on each driver.
+
+- **The bridge and Playwright** passed both tasks every time.
+- **Raw CDP** added the item every time. It could open the title-bar menu in only 1 of 4 runs, even
+  with trusted mouse events.
+- **Time:** the bridge took about 10 s to add the item against Playwright's 5 s. Most of that is the
+  bridge's per-`act` overhead (a full snapshot before acting, a settle wait after) and the retry after
+  the popup.
+
+- **Looking costs:** one raw-CDP look at a screen is about 380k tokens. The bridge's outline of the same
+  screen is under 3k.
+- **Random popups:** a promotional popup appeared over the Save button at random. The bridge refused to
+  click and reported `OCCLUDED … covered by button "Try Now"`. Playwright waited until it timed out,
+  unless an overlay handler was registered. A JavaScript click went straight through.
+- **Synthetic events:** the custom title-bar menu ignores them. Raw CDP needed trusted
+  `Input.dispatchMouseEvent`.
+- **A blocking dialog window:** the app opened a separate dialog window through
+  `ipcRenderer.sendSync`. The bridge named the blocked call and pointed to the dialog's own target.
+- **A bug the benchmark found, now fixed:** a masked phone field reformatted what was typed. `fill`
+  used to report success even though the field had kept its old value. It now keeps the field's own
+  formatting, or fails with a hint.
+
 ## Running
 
 ```sh

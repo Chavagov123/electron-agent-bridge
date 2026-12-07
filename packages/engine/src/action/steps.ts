@@ -115,7 +115,11 @@ async function focusOn(locator: Locator, selectAll: boolean, context: StepContex
   return target;
 }
 
-/** Replace the field's content: select all, then trusted text input; verify, else fall back to JS. */
+/**
+ * Replace the field's content: select all, then trusted text input. A field that formats what was typed
+ * (a phone or card mask) keeps its own formatting; one that rejected it gets the value set directly. The
+ * step fails when neither took, instead of reporting a value the field does not hold.
+ */
 async function fill(locator: Locator, value: string, context: StepContext): Promise<void> {
   const target = await locate(locator, FOCUSABLE, context);
   if (target.tag === 'select') return selectValues(target, [value], context);
@@ -127,14 +131,40 @@ async function fill(locator: Locator, value: string, context: StepContext): Prom
   await context.client.invoke('focus', [target.ref, true]);
   if (value === '') await context.input.press('Delete');
   else await context.input.insertText(value);
-  const state = await context.client.invoke<ControlState>('state', [target.ref]);
-  if (normalise(state.value) === normalise(value)) return;
-  // Masked inputs and custom editors may reject or transform typed text: set the value directly.
+  const typed = (await context.client.invoke<ControlState>('state', [target.ref])).value;
+  if (normalise(typed) === normalise(value)) return;
+  if (sameCharacters(typed, value)) {
+    context.notes.push({
+      code: LIMITATION_CODES.approximate,
+      message: `${target.ref} formatted the typed value as ${JSON.stringify(typed ?? '')}.`,
+    });
+    return;
+  }
+  // Custom editors may reject typed text: set the value directly, then check that it stayed.
   await context.client.invoke('setValue', [target.ref, value]);
+  const set = (await context.client.invoke<ControlState>('state', [target.ref])).value;
+  if (normalise(set) !== normalise(value) && !sameCharacters(set, value)) {
+    throw new BridgeError(
+      'INTERNAL',
+      `could not fill ${target.ref}: after typing and setting the value it shows ${JSON.stringify(set ?? '')}`,
+      {
+        hint:
+          'The field may be masked or controlled by the page. Type the value as the field shows it (for ' +
+          'example with its prefix), or click into it and use type.',
+      },
+    );
+  }
   context.notes.push({
     code: LIMITATION_CODES.approximate,
     message: `Typing into ${target.ref} did not produce the value; it was set directly (untrusted input events).`,
   });
+}
+
+/** Whether two values hold the same letters and digits, apart from formatting (spaces, dashes, brackets). */
+function sameCharacters(shown: string | undefined, wanted: string): boolean {
+  const core = (text: string): string => text.replace(/[^\p{L}\p{N}]/gu, '');
+  const want = core(wanted);
+  return want !== '' && core(shown ?? '') === want;
 }
 
 async function fillField(

@@ -79,14 +79,37 @@ describe('steps', () => {
     ]);
   });
 
-  it('fill falls back to setting the value directly, and says so', async () => {
+  it('fill keeps a value the field formatted (a mask) without setting it directly', async () => {
+    const setValue: unknown[] = [];
+    const page = new FakeAgentPage(
+      base(
+        {},
+        { state: () => ({ value: '+91 98765-43210' }), setValue: (...args: never[]) => setValue.push(args) },
+      ),
+    );
+    const { step: done, limitations } = await step(page, {
+      type: 'fill',
+      locator: { ref: 'e1' },
+      value: '+919876543210',
+    });
+    expect(done?.ok).toBe(true);
+    expect(setValue).toEqual([]);
+    expect(limitations[0]?.message).toBe('e1 formatted the typed value as "+91 98765-43210".');
+  });
+
+  it('fill falls back to setting the value directly when typing was rejected, and says so', async () => {
+    let value = '';
     const setValue: unknown[] = [];
     const page = new FakeAgentPage(
       base(
         {},
         {
-          state: () => ({ value: '(555)' }),
-          setValue: (...args: never[]) => (setValue.push(args), { value: '555' }),
+          state: () => ({ value }),
+          setValue: (...args: never[]) => {
+            setValue.push(args);
+            value = '555';
+            return { value };
+          },
         },
       ),
     );
@@ -98,6 +121,16 @@ describe('steps', () => {
     expect(done?.ok).toBe(true);
     expect(setValue).toEqual([['e1', '555']]);
     expect(limitations[0]?.message).toContain('set directly');
+  });
+
+  it('fill fails when neither typing nor setting the value took (a controlled field reverted it)', async () => {
+    const page = new FakeAgentPage(
+      base({}, { state: () => ({ value: '+91' }), setValue: () => ({ value: '+91' }) }),
+    );
+    const { step: done } = await step(page, { type: 'fill', locator: { ref: 'e1' }, value: '9876543210' });
+    expect(done?.ok).toBe(false);
+    expect(done?.error?.message).toBe('could not fill e1: after typing and setting the value it shows "+91"');
+    expect(done?.error?.hint).toContain('Type the value as the field shows it');
   });
 
   it('fill rejects non-editable elements and routes <select> to option selection', async () => {

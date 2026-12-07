@@ -16,7 +16,7 @@ export const cdpDriver: Driver = {
     const session: DriverSession = {
       probe: cdpProbe(port, task.app, userDataDir),
       agent,
-      run: (current, meter) => scriptFor(SCRIPTS, current.id)({ page, port, meter }),
+      run: (current, meter) => scriptFor(SCRIPTS, current.id, 'cdp')({ page, port, meter }),
       async dispose() {
         page.close();
         await app.dispose();
@@ -96,7 +96,8 @@ async function cdpTools(port: number, main: CdpPage): Promise<AgentTools> {
   };
 }
 
-interface Context {
+/** What a raw-CDP script gets: the main page, the debugging port, and the meter. */
+export interface Context {
   readonly page: CdpPage;
   readonly port: number;
   readonly meter: Meter;
@@ -111,7 +112,10 @@ async function evaluate(page: CdpPage, meter: Meter, expression: string): Promis
 
 const LOOK = 'document.documentElement.outerHTML';
 
-const SCRIPTS: Record<string, (context: Context) => Promise<string | undefined>> = {
+/** A raw-CDP script. */
+export type CdpScript = (context: Context) => Promise<string | undefined>;
+
+const SCRIPTS: Record<string, CdpScript> = {
   async form({ page, meter }) {
     await evaluate(page, meter, LOOK);
     await evaluate(

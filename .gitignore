@@ -21,3 +21,5 @@ e2e/.playwright/
 # Agent-task benchmark: results and throwaway app profiles
 e2e/bench/results/
 .eab-bench/
+# Local task packs (apps on this machine; never committed)
+.eab-bench-local/

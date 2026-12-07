@@ -1,9 +1,8 @@
 import { _electron, type ElectronApplication, type Page } from '@playwright/test';
 
-import { electronBinary } from '../../harness/electron-versions.js';
 import { isAlive, killProcessTree } from '../../harness/process-tree.js';
 import { waitFor } from '../../harness/wait.js';
-import { ELECTRON, appPath } from '../apps.js';
+import { launchPlan } from '../apps.js';
 import {
   asText,
   scriptFor,
@@ -18,31 +17,31 @@ import {
 export const playwrightDriver: Driver = {
   name: 'playwright',
   async open(task, userDataDir) {
+    const plan = launchPlan(task, userDataDir);
     const app = await _electron.launch({
-      executablePath: electronBinary(ELECTRON),
-      args: [`--user-data-dir=${userDataDir}`, appPath(task)],
-      env: { ...(process.env as Record<string, string>), ELECTRON_ENABLE_LOGGING: '0' },
+      executablePath: plan.executable,
+      args: [...plan.args],
+      ...(plan.cwd === undefined ? {} : { cwd: plan.cwd }),
+      env: { ...(process.env as Record<string, string>), ...plan.env, ELECTRON_ENABLE_LOGGING: '0' },
+      timeout: 90_000,
     });
     const page = await app.firstWindow();
     // Library-mode Playwright waits forever by default; fail a stuck step instead.
     app.context().setDefaultTimeout(15_000);
     await page.waitForLoadState('load');
     if (task.readyText !== undefined)
-      await page.getByText(task.readyText).first().waitFor({ timeout: 60_000 });
+      await page.getByText(task.readyText).first().waitFor({ timeout: 90_000 });
     const session: DriverSession = {
       probe: playwrightProbe(app, page, userDataDir),
       agent: playwrightTools(app, page),
-      run: (current, meter) => scriptFor(SCRIPTS, current.id)(app, page, meter),
+      run: (current, meter) => scriptFor(SCRIPTS, current.id, 'playwright')(app, page, meter),
       async dispose() {
-        // Some apps keep running after a close request (Zettlr does): give close() a moment, then kill.
+        // Some apps keep running after a close request (Zettlr does), and an app left running holds its
+        // single-instance lock against the next launch: give close() a moment, then always end the tree.
         const pid = app.process().pid;
-        const closed = app.close().then(() => true);
-        const timedOut = new Promise<boolean>((resolve) =>
-          setTimeout(() => {
-            resolve(false);
-          }, 5_000),
-        );
-        if (!(await Promise.race([closed, timedOut])) && pid !== undefined) {
+        const closed = app.close().catch(() => undefined);
+        await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 5_000))]);
+        if (pid !== undefined) {
           killProcessTree(pid);
           await waitFor(() => !isAlive(pid), { what: 'app exit', timeoutMs: 10_000 });
         }
@@ -191,9 +190,14 @@ async function look(page: Page, meter: Meter): Promise<string> {
   return meter.read(await page.locator('body').ariaSnapshot());
 }
 
-type Script = (app: ElectronApplication, page: Page, meter: Meter) => Promise<string | undefined>;
+/** A Playwright script: the app, its first window, and the meter for every call. */
+export type PlaywrightScript = (
+  app: ElectronApplication,
+  page: Page,
+  meter: Meter,
+) => Promise<string | undefined>;
 
-const SCRIPTS: Record<string, Script> = {
+const SCRIPTS: Record<string, PlaywrightScript> = {
   async form(_app, page, meter) {
     await look(page, meter);
     const steps = [

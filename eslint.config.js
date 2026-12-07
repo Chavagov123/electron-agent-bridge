@@ -18,6 +18,9 @@ export default tseslint.config(
       '.compat/**',
       '.electron/**',
       '.oss/**',
+      // Benchmark scratch: throwaway profiles and local task packs (apps on this machine).
+      '.eab-bench/**',
+      '.eab-bench-local/**',
     ],
   },
   js.configs.recommended,

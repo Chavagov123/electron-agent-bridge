@@ -30,10 +30,18 @@ export function asText(value: unknown): string {
   return value === undefined ? '' : JSON.stringify(value);
 }
 
-/** The script for a task, or an error naming the task a driver has no script for. */
-export function scriptFor<S>(scripts: Readonly<Record<string, S>>, task: string): S {
-  const script = scripts[task];
-  if (script === undefined) throw new Error(`no script for task "${task}"`);
+/** Scripts a task pack adds, per driver and task id. */
+const packScripts = new Map<string, unknown>();
+
+/** Register a task pack's scripts for one driver. */
+export function registerScripts(driver: string, scripts: Readonly<Record<string, unknown>>): void {
+  for (const [task, script] of Object.entries(scripts)) packScripts.set(`${driver}:${task}`, script);
+}
+
+/** The script for a task (built in, or from a task pack), or an error naming the missing one. */
+export function scriptFor<S>(scripts: Readonly<Record<string, S>>, task: string, driver: string): S {
+  const script = scripts[task] ?? (packScripts.get(`${driver}:${task}`) as S | undefined);
+  if (script === undefined) throw new Error(`${driver} has no script for task "${task}"`);
   return script;
 }
 

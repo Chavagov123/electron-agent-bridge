@@ -4,17 +4,15 @@ import { join } from 'node:path';
 import { launch } from '@electron-agent-bridge/client';
 import { handshakeFileName } from '@electron-agent-bridge/core';
 
-import { electronBinary } from '../../harness/electron-versions.js';
 import { isolatedEndpoint, type IsolatedEndpoint } from '../../harness/endpoint-env.js';
 import { startMcpClient, type McpTestClient } from '../../harness/mcp-client.js';
 import { waitFor } from '../../harness/wait.js';
 import {
-  ELECTRON,
-  appPath,
   cdpProbe,
   debuggingPort,
-  isolationArgs,
+  isFixture,
   launchApp,
+  launchPlan,
   whenReady,
   type LaunchedApp,
 } from '../apps.js';
@@ -45,7 +43,7 @@ export const bridgeDriver: Driver = {
           return isError ? `Error: ${text}` : text;
         },
       },
-      run: (current, meter) => scriptFor(SCRIPTS, current.id)(tool(mcp, meter)),
+      run: (current, meter) => scriptFor(SCRIPTS, current.id, 'bridge')(tool(mcp, meter)),
       async dispose() {
         await mcp.close();
         await app.dispose();
@@ -61,28 +59,34 @@ export const bridgeDriver: Driver = {
  * the client's launch() injects the bridge (Launch mode), as `session launch` does for an agent.
  */
 async function started(task: Task, userDataDir: string, endpoint: IsolatedEndpoint): Promise<LaunchedApp> {
-  if (task.app !== 'zettlr') {
+  if (isFixture(task)) {
     const app = await launchApp(task, userDataDir, { ...endpoint.env, EAB_ENABLE: '1' });
     await waitFor(() => existsSync(join(endpoint.directory, handshakeFileName(app.pid))), {
       what: 'handshake file',
     });
     return app;
   }
+  const plan = launchPlan(task, userDataDir);
+  const [profileFlag = '', ...rest] = plan.args;
   const launched = await launch({
-    executable: electronBinary(ELECTRON),
-    args: [...isolationArgs(userDataDir), appPath(task)],
-    env: { ...endpoint.env, ELECTRON_ENABLE_LOGGING: '0' },
+    executable: plan.executable,
+    args: [profileFlag, '--remote-debugging-port=0', ...rest],
+    ...(plan.cwd === undefined ? {} : { cwd: plan.cwd }),
+    env: { ...endpoint.env, ...plan.env, ELECTRON_ENABLE_LOGGING: '0' },
     // Observer: the MCP server's own session takes the controller slot.
     role: 'observer',
-    timeoutMs: 60_000,
+    timeoutMs: 90_000,
   });
   launched.client.close();
-  const port = await debuggingPort(userDataDir);
+  const port = await debuggingPort(plan.profile);
   await whenReady(task, port);
   return { pid: launched.pid, port, dispose: launched.close };
 }
 
-type Call = (name: string, args?: Record<string, unknown>) => Promise<string>;
+/** A bridge script: `call(tool, args)` returns the text the agent reads. */
+export type BridgeScript = (call: Call) => Promise<string | undefined>;
+
+export type Call = (name: string, args?: Record<string, unknown>) => Promise<string>;
 
 /** Every tool call is metered: one call, and the text the agent reads back. */
 function tool(mcp: McpTestClient, meter: Meter): Call {
@@ -94,7 +98,7 @@ function tool(mcp: McpTestClient, meter: Meter): Call {
   };
 }
 
-const SCRIPTS: Record<string, (call: Call) => Promise<string | undefined>> = {
+const SCRIPTS: Record<string, BridgeScript> = {
   async form(call) {
     await call('snapshot');
     await call('act', {

@@ -17,6 +17,7 @@ import { ELECTRON, missingApp } from './apps.js';
 import { bridgeDriver } from './drivers/bridge.js';
 import { cdpDriver } from './drivers/cdp.js';
 import { playwrightDriver } from './drivers/playwright.js';
+import { loadPack } from './pack.js';
 import { markdown, summarize } from './report.js';
 import { TASKS } from './tasks.js';
 import { Meter, type Attempt, type Driver, type Task } from './types.js';
@@ -36,7 +37,10 @@ const drivers: Driver[] = [bridgeDriver, playwrightDriver, cdpDriver].filter(
   (driver) => !driverFilter || driverFilter.includes(driver.name),
 );
 // Tasks on real apps run only where e2e/oss has prepared them (node e2e/oss/prepare.mjs).
-const tasks = TASKS.filter((task) => (!taskFilter || taskFilter.includes(task.id)) && !missingApp(task));
+// Plus any task pack named by EAB_BENCH_PACK (apps and tasks kept outside the repository).
+const tasks = [...TASKS, ...(await loadPack())].filter(
+  (task) => (!taskFilter || taskFilter.includes(task.id)) && !missingApp(task),
+);
 const attempts: Attempt[] = [];
 
 async function attempt(driver: Driver, task: Task): Promise<Attempt> {
