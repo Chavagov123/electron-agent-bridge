@@ -1,6 +1,6 @@
 import type { Locator } from '@electron-agent-bridge/core';
 
-import { MAX_NAME } from './accname.js';
+import { MAX_NAME, contentName } from './accname.js';
 import { clip } from './dom.js';
 import { parseRef, type RefTable } from './refs.js';
 import { CLICKABLE, clickableOf, snapshotRoleOf } from './clickable.js';
@@ -142,6 +142,8 @@ function candidates(locator: Locator, context: FindContext): Element[] {
   return spanningText(context.doc, locator.text ?? '', locator.exact).filter((el) => !isHidden(el));
 }
 
+const ROW = 'row';
+
 function textOnly(locator: Locator): boolean {
   return locator.text !== undefined && locator.role === undefined && locator.name === undefined;
 }
@@ -154,10 +156,18 @@ function matches(node: TreeNode, locator: Locator, head: string | undefined): bo
   if (node.role === CLICKABLE && node.children.length > 0 && locator.role === undefined) return false;
   // Text nodes carry no role and only answer text queries.
   if (node.role === undefined && locator.text === undefined) return false;
-  const label = node.role === undefined ? textOf(head) : nameOf(head);
+  const label = labelOf(node, head, locator);
   if (locator.name !== undefined && !same(label, locator.name, locator.exact)) return false;
   if (locator.text !== undefined && !same(label, locator.text, locator.exact)) return false;
   return true;
+}
+
+/** The text a locator's name or text is compared with. */
+function labelOf(node: TreeNode, head: string, locator: Locator): string {
+  if (node.role === undefined) return textOf(head);
+  const label = nameOf(head);
+  // Rows are listed without a name (their cells follow); match them by their content, as role locators do.
+  return label === '' && node.role === ROW && locator.name !== undefined ? contentName(node.el) : label;
 }
 
 /** Describe matched elements for the agent (refs are assigned on demand). */
@@ -166,7 +176,10 @@ export function describeMatches(elements: readonly Element[], refs: RefTable, li
     const ref = refs.refOf(el);
     const semantic = snapshotRoleOf(el);
     // A plain element (matched by text or CSS) is described by its rendered text.
-    const name = semantic === undefined ? clip(el.textContent, MAX_NAME) : shownName(el, semantic);
+    const shown = semantic === undefined ? clip(el.textContent, MAX_NAME) : shownName(el, semantic);
+    // A row found by its content is described by it, so the match line already answers the question.
+    const shownText = typeof shown === 'string' ? shown : shown.text;
+    const name = semantic === ROW && shownText === '' ? clip(contentName(el), MAX_NAME) : shown;
     const role = semantic ?? 'generic';
     const text = typeof name === 'string' ? name : name.text;
     return { ref: `e${ref}`, role, name: text, line: headOf(el, role, ref, name) };

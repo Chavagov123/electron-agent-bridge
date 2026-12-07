@@ -6,7 +6,7 @@
     "emitDeclarationOnly": true,
     "types": ["node"]
   },
-  "include": ["harness", "specs"],
+  "include": ["harness", "specs", "bench"],
   "references": [
     {
       "path": "../packages/core"

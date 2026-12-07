@@ -209,6 +209,16 @@ describe('find', () => {
     expect(agent.element('garbage')).toBeNull();
   });
 
+  it('matches and describes table rows by their cells, while the outline keeps rows unnamed', () => {
+    setPage(`<table><tr><td>436</td><td>Item 436</td><td>52.00</td></tr>
+      <tr><td>437</td><td>Item 437</td><td>59.00</td></tr></table>`);
+    const result = value(agent.find({ role: 'row', name: 'Item 437' }, 5));
+    expect(result.matches.map((match) => match.name)).toEqual(['437 Item 437 59.00']);
+    expect(result.matches[0]?.line).toContain('row "437 Item 437 59.00"');
+    expect(value(agent.find({ role: 'row', name: 'Item 999' }, 5)).matches).toEqual([]);
+    expect(value(agent.snapshot({})).text).toContain('row "" [');
+  });
+
   it('reports invalid CSS as invalid params', () => {
     expect(agent.find({ css: '[[' }, 5)).toMatchObject({ ok: false, code: 'INVALID_PARAMS' });
   });

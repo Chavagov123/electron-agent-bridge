@@ -17,3 +17,7 @@ docs/api/
 
 # Playwright tests exported by the e2e suite
 e2e/.playwright/
+
+# Agent-task benchmark: results and throwaway app profiles
+e2e/bench/results/
+.eab-bench/

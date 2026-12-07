@@ -18,6 +18,7 @@
     "test": "pnpm run gen && vitest run --project unit",
     "test:watch": "vitest --project unit",
     "test:e2e": "pnpm run build && vitest run --project e2e",
+    "bench": "pnpm run build && vitest run --project bench",
     "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run boundaries && pnpm run test:coverage",
     "test:coverage": "pnpm run gen && vitest run --project unit --coverage",
     "gen": "node packages/page-agent/scripts/build-agent.mjs && node packages/electron/scripts/build-preload.mjs && node fixtures/app-state/build.mjs && node fixtures/app-components/build.mjs",
