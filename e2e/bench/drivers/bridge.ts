@@ -78,9 +78,15 @@ async function started(task: Task, userDataDir: string, endpoint: IsolatedEndpoi
     timeoutMs: 90_000,
   });
   launched.client.close();
-  const port = await debuggingPort(plan.profile);
-  await whenReady(task, port);
-  return { pid: launched.pid, port, dispose: launched.close };
+  try {
+    const port = await debuggingPort(plan.profile);
+    await whenReady(task, port);
+    return { pid: launched.pid, port, dispose: launched.close };
+  } catch (error) {
+    // An app left running keeps its files locked (and its single-instance lock) against the next launch.
+    await launched.close();
+    throw error;
+  }
 }
 
 /** A bridge script: `call(tool, args)` returns the text the agent reads. */

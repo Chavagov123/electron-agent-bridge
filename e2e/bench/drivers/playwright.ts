@@ -25,27 +25,35 @@ export const playwrightDriver: Driver = {
       env: { ...(process.env as Record<string, string>), ...plan.env, ELECTRON_ENABLE_LOGGING: '0' },
       timeout: 90_000,
     });
-    const page = await app.firstWindow();
-    // Library-mode Playwright waits forever by default; fail a stuck step instead.
-    app.context().setDefaultTimeout(15_000);
-    await page.waitForLoadState('load');
-    if (task.readyText !== undefined)
-      await page.getByText(task.readyText).first().waitFor({ timeout: 90_000 });
+    const end = async (): Promise<void> => {
+      // Some apps keep running after a close request (Zettlr does), and an app left running holds its
+      // single-instance lock (and its files) against the next launch: give close() a moment, then always
+      // end the tree.
+      const pid = app.process().pid;
+      const closed = app.close().catch(() => undefined);
+      await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 5_000))]);
+      if (pid !== undefined) {
+        killProcessTree(pid);
+        await waitFor(() => !isAlive(pid), { what: 'app exit', timeoutMs: 10_000 });
+      }
+    };
+    let page: Page;
+    try {
+      page = await app.firstWindow();
+      // Library-mode Playwright waits forever by default; fail a stuck step instead.
+      app.context().setDefaultTimeout(15_000);
+      await page.waitForLoadState('load');
+      if (task.readyText !== undefined)
+        await page.getByText(task.readyText).first().waitFor({ timeout: 90_000 });
+    } catch (error) {
+      await end();
+      throw error;
+    }
     const session: DriverSession = {
       probe: playwrightProbe(app, page, userDataDir),
       agent: playwrightTools(app, page),
       run: (current, meter) => scriptFor(SCRIPTS, current.id, 'playwright')(app, page, meter),
-      async dispose() {
-        // Some apps keep running after a close request (Zettlr does), and an app left running holds its
-        // single-instance lock against the next launch: give close() a moment, then always end the tree.
-        const pid = app.process().pid;
-        const closed = app.close().catch(() => undefined);
-        await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 5_000))]);
-        if (pid !== undefined) {
-          killProcessTree(pid);
-          await waitFor(() => !isAlive(pid), { what: 'app exit', timeoutMs: 10_000 });
-        }
-      },
+      dispose: end,
     };
     return session;
   },

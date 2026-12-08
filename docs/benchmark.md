@@ -129,28 +129,58 @@ Keep packs in the git-ignored `.eab-bench-local/` folder. Two options cover real
 ### What a large production app showed
 
 The pack was a business accounting app on Electron 42, with about 900 elements and 1.5 MB of HTML per
-screen. There were two tasks: reading a value from a custom title-bar menu, and adding a product item
-(checked in the app's own database). Each ran 3 times on each driver.
+screen. Every run started from a saved, logged-in profile. Five tasks, each checked in the app's own
+database (or, for the menu, against the known answer), ran 3 times on each driver:
 
-- **The bridge and Playwright** passed both tasks every time.
-- **Raw CDP** added the item every time. It could open the title-bar menu in only 1 of 4 runs, even
-  with trusted mouse events.
-- **Time:** the bridge took about 10 s to add the item against Playwright's 5 s. Most of that is the
-  bridge's per-`act` overhead (a full snapshot before acting, a settle wait after) and the retry after
-  the popup.
+| Task | What the agent does | bridge | playwright | cdp |
+|---|---|---|---|---|
+| version | Open a custom title-bar menu and read the app version | 3/3 | 3/3 | 3/3 |
+| add item | Add a product with a sale price | 3/3 | 3/3 | 3/3 |
+| sale | Create the first sale invoice: customer, sample item, amount received | 3/3 | 3/3 | 3/3 |
+| party | Add a customer with a phone number and, on a second tab, an opening balance | 3/3 | 3/3 | 2/3 |
+| expense | Record an expense: pick a category from a suggestion list, fill an item grid | 3/3 | 3/3 | 3/3 |
+
+| Driver | Tool calls | ≈ Tokens read | Task time (sum of p50) |
+|---|---|---|---|
+| bridge | 21 | 10,111 | 25.4 s |
+| playwright | 37 | 6,448 | 25.8 s |
+| cdp | 14 | 1,901,745 | 6.0 s |
+
+The one raw-CDP miss was a launch that never reached the logged-in screen, not a task step.
 
 - **Looking costs:** one raw-CDP look at a screen is about 380k tokens. The bridge's outline of the same
-  screen is under 3k.
-- **Random popups:** a promotional popup appeared over the Save button at random. The bridge refused to
-  click and reported `OCCLUDED … covered by button "Try Now"`. Playwright waited until it timed out,
-  unless an overlay handler was registered. A JavaScript click went straight through.
-- **Synthetic events:** the custom title-bar menu ignores them. Raw CDP needed trusted
-  `Input.dispatchMouseEvent`.
+  screen is under 3k. Playwright read the fewest tokens, because its scripts went straight to role
+  locators after one aria snapshot; it needed the most calls (one per field or click).
+- **Fields without names:** the amount-received field and the expense grid's quantity and price have no
+  accessible name. Playwright's scripts needed their DOM ids (`#received`, `#qty0`). The bridge named them
+  from the column header or id and marked the name as a guess (`textbox "Qty" (guessed)`), so its
+  scripts used role locators throughout.
+- **Synthetic events:** raw CDP needed DOM knowledge for every step. The custom title-bar menu ignores
+  JavaScript clicks (it needed trusted `Input.dispatchMouseEvent`), and the grid's item field kept a
+  value only when focused before and blurred after it was set; otherwise the app reported "Please enter
+  item name".
+- **Random popups:** a promotional popup and a first-use tip appeared over buttons at random. The bridge
+  refused to click and reported `OCCLUDED … covered by button "Try Now"`; the script dismissed the popup
+  and ran the act again. Playwright waited until it timed out, unless an overlay handler was registered.
+  A JavaScript click went straight through.
+- **Ambiguous names:** "Opening balance" also matches "Opening balance as of date". The bridge reported
+  `AMBIGUOUS: 2 elements match` instead of guessing; `exact: true` fixed it.
+- **Start-up re-render:** the title bar re-renders once just after the app first shows its home screen.
+  A click just before that leaves the menu closed, and the bridge's reply shows it closed, so the script
+  clicks again.
 - **A blocking dialog window:** the app opened a separate dialog window through
   `ipcRenderer.sendSync`. The bridge named the blocked call and pointed to the dialog's own target.
-- **A bug the benchmark found, now fixed:** a masked phone field reformatted what was typed. `fill`
-  used to report success even though the field had kept its old value. It now keeps the field's own
-  formatting, or fails with a hint.
+- **Time:** adding an item took the bridge about 10 s against Playwright's 5 s: most of that is the
+  bridge's per-`act` overhead (a full snapshot before acting, a settle wait after) and the retry after
+  the popup. On the other form tasks the bridge was as fast as Playwright or faster.
+- **Bugs the benchmark found, now fixed:**
+  - A masked phone field reformatted what was typed. `fill` used to report success even though the field
+    had kept its old value. It now keeps the field's own formatting, or fails with a hint.
+  - The grid fields set `title` to whatever was typed, so after typing, the quantity field showed as
+    `textbox "1"` and a locator by its column stopped matching. A `title` that only repeats the value
+    is now ignored, and the field keeps its guessed name.
+  - When an app never became ready, the bench left it running, and the next launches failed on its
+    locked files. Both the bridge and Playwright drivers now end the app when opening fails.
 
 ## Running
 

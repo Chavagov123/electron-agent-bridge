@@ -188,6 +188,21 @@ describe('guessed names for unnamed controls', () => {
     const found = value(agent.find({ role: 'textbox', name: 'Count' }, 5));
     expect(found.matches).toHaveLength(1);
   });
+
+  it('ignores a tooltip that only repeats what was typed (a grid field that sets title to its value)', () => {
+    document.body.innerHTML = `
+      <table>
+        <tr><th>Item</th><th>Qty</th></tr>
+        <tr><td><input aria-label="Item name"></td><td title="3"><input value="3" title="3"></td></tr>
+      </table>
+      <input value="Paid" title="Payment status">`;
+    const text = snap().text;
+    expect(text).toMatch(/textbox "Qty" \(guessed\) \[e\d+\]: "3"/);
+    expect(text).not.toMatch(/textbox "3"/);
+    // A real tooltip still names the field.
+    expect(text).toMatch(/textbox "Payment status" \[e\d+\]: "Paid"/);
+    expect(value(agent.find({ role: 'textbox', name: 'Qty' }, 5)).matches).toHaveLength(1);
+  });
 });
 
 describe('deltas of collapsed lists', () => {
