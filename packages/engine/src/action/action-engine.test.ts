@@ -68,6 +68,61 @@ describe('ActionEngine', () => {
     expect(result.data.steps[0]).toMatchObject({ ok: true, timings: { actionMs: 100 } });
   });
 
+  it('clicks a `dismiss` overlay away when it covers the element, then acts at once', async () => {
+    let popup = true;
+    const page = new FakeAgentPage(
+      agentWith({
+        actionTarget: (...args: never[]) => {
+          const locator = args[0] as unknown as { name?: string };
+          if (locator.name === 'Later') {
+            if (!popup) throw new AgentCode('NOT_FOUND', 'no element matches');
+            return targetInfo({ ref: 'e9', name: 'Later', x: 300, y: 200 });
+          }
+          if (popup) throw new AgentCode('OCCLUDED', 'the element is covered by button "Later"');
+          return targetInfo();
+        },
+      }),
+    );
+    // The fake page closes the popup when its button is clicked.
+    page.handle('Input.dispatchMouseEvent', (params) => {
+      const event = params as { type: string; x: number };
+      if (event.type === 'mouseReleased' && event.x === 300) popup = false;
+      return {};
+    });
+    const result = await run(page, [{ type: 'click', locator: { ref: 'e1' } }], {
+      dismiss: [
+        { role: 'button', name: 'Close' },
+        { role: 'button', name: 'Later' },
+      ],
+    });
+    const step = result.data.steps[0];
+    expect(step).toMatchObject({ ok: true, dismissed: [{ ref: 'e9', role: 'button', name: 'Later' }] });
+    // No waiting out the timeout: the overlay went at the first look.
+    expect(step?.timings.actionMs).toBeLessThan(100);
+    const releases = page
+      .sent('Input.dispatchMouseEvent')
+      .filter((event) => (event as { type: string }).type === 'mouseReleased');
+    expect(releases.map((event) => (event as { x: number }).x)).toEqual([300, 100]);
+  });
+
+  it('gives up on an overlay that keeps coming back, and reports the element as covered', async () => {
+    const page = new FakeAgentPage(
+      agentWith({
+        actionTarget: (...args: never[]) => {
+          const locator = args[0] as unknown as { name?: string };
+          if (locator.name === 'Later') return targetInfo({ ref: 'e9', name: 'Later', x: 300, y: 200 });
+          throw new AgentCode('OCCLUDED', 'the element is covered by button "Later"');
+        },
+      }),
+    );
+    const result = await run(page, [{ type: 'click', locator: { ref: 'e1' } }], {
+      timeoutMs: 300,
+      dismiss: [{ role: 'button', name: 'Later' }],
+    });
+    expect(result.data.steps[0]).toMatchObject({ ok: false, error: { code: 'OCCLUDED' } });
+    expect(result.data.steps[0]?.dismissed).toHaveLength(3);
+  });
+
   it.each([
     ['HIDDEN', 'Open whatever reveals the element'],
     ['DISABLED', 'Fill in what the form requires'],

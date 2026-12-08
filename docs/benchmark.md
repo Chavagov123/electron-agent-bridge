@@ -104,6 +104,8 @@ What changed, and what was measured and left alone:
   every 10 ms (151 times in 1.5 s), so the page was never quiet and the step after Save waited the full
   500 ms cap. An element's first few `style` changes still count; later ones do not. The step after Save
   now settles in about 240 ms.
+- **Popups that block a step** (changed): `act` takes `dismiss`, and a covered step clicks the popup
+  away at the first look instead of waiting out its timeout. Adding an item went from 9.8 s to 4.5 s.
 - **Reusing the snapshot taken before acting:** not done. It is already cached and costs about 1 ms
   when nothing changed.
 - **A cache of located elements, and batching key and drag events:** not done. Locating and input take
@@ -189,9 +191,9 @@ The one raw-CDP miss was a launch that never reached the logged-in screen, not a
   JavaScript clicks (it needed trusted `Input.dispatchMouseEvent`), and the grid's item field kept a
   value only when focused before and blurred after it was set; otherwise the app reported "Please enter
   item name".
-- **Random popups:** a promotional popup and a first-use tip appeared over buttons at random. The bridge
-  refused to click and reported `OCCLUDED … covered by button "Try Now"`; the script dismissed the popup
-  and ran the act again. Playwright waited until it timed out, unless an overlay handler was registered.
+- **Random popups:** a promotional popup and a first-use tip appeared over buttons at random. Without
+  `dismiss`, the bridge refused to click and reported `OCCLUDED … covered by button "Try Now"`; with
+  `dismiss: [{ role: 'button', name: 'Remind Later' }]` it clicked the popup away and went on. Playwright waited until it timed out, unless an overlay handler was registered.
   A JavaScript click went straight through.
 - **Ambiguous names:** "Opening balance" also matches "Opening balance as of date". The bridge reported
   `AMBIGUOUS: 2 elements match` instead of guessing; `exact: true` fixed it.
@@ -200,11 +202,21 @@ The one raw-CDP miss was a launch that never reached the logged-in screen, not a
   clicks again.
 - **A blocking dialog window:** the app opened a separate dialog window through
   `ipcRenderer.sendSync`. The bridge named the blocked call and pointed to the dialog's own target.
-- **Time:** adding an item took the bridge about 10 s against Playwright's 5 s. The difference is the
-  popup: the bridge waits up to the step timeout (5 s) for a covered button to clear before reporting
-  `OCCLUDED`, then the script dismisses the popup and runs the act again. Playwright's overlay handler
-  dismisses it as soon as it appears. On the other form tasks the bridge was as fast as Playwright or
-  faster.
+- **Time:** adding an item first took the bridge about 10 s against Playwright's 5 s. The difference
+  was the popup: the bridge waited up to the step timeout (5 s) for a covered button to clear before
+  reporting `OCCLUDED`, then the script dismissed the popup and ran the act again, while Playwright's
+  overlay handler dismissed it as soon as it appeared. `act` now takes `dismiss` (locators of popups to
+  click away when they block a step). With it, the bridge was faster than Playwright on all five tasks
+  (3 runs each, sum of p50):
+
+  | Task | bridge | playwright |
+  |---|---|---|
+  | version | 1.0 s | 4.1 s |
+  | add item | 4.5 s (was 9.8 s) | 5.0 s |
+  | sale | 4.6 s | 4.9 s |
+  | party | 5.2 s | 5.5 s |
+  | expense | 6.1 s | 6.5 s (one of three runs timed out on a click) |
+  | **total** | **21.4 s** | **26.0 s** |
 - **Bugs the benchmark found, now fixed:**
   - A masked phone field reformatted what was typed. `fill` used to report success even though the field
     had kept its old value. It now keeps the field's own formatting, or fails with a hint.

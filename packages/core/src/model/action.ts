@@ -70,6 +70,9 @@ export const ObservationsSchema = z.object({
 export type Observations = z.infer<typeof ObservationsSchema>;
 
 /** The element a step acted on, as the page agent resolved it (refs last for one page load). */
+/** Most overlays one step clicks away before giving up on them (a popup that keeps coming back). */
+export const MAX_DISMISSALS_PER_STEP = 3;
+
 export const ResolvedElementSchema = z.object({ ref: z.string(), role: z.string(), name: z.string() });
 export type ResolvedElement = z.infer<typeof ResolvedElementSchema>;
 
@@ -82,5 +85,7 @@ export const StepResultSchema = z.object({
   timings: z.object({ actionMs: z.number(), settleMs: z.number() }),
   /** Since protocol 1.1: the elements the step acted on, in order (drag: from, to; fillForm: each field). */
   resolved: z.array(ResolvedElementSchema).max(50).optional(),
+  /** Since protocol 1.2: overlays the step clicked away first (from `action.run` `dismiss`), in order. */
+  dismissed: z.array(ResolvedElementSchema).max(MAX_DISMISSALS_PER_STEP).optional(),
 });
 export type StepResult = z.infer<typeof StepResultSchema>;

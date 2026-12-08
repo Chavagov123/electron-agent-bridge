@@ -1,4 +1,4 @@
-import { ActionSchema, type MethodData, type Observations } from '@electron-agent-bridge/core';
+import { ActionSchema, LocatorSchema, type MethodData, type Observations } from '@electron-agent-bridge/core';
 import { z } from 'zod';
 
 import { renderLimitations, untrusted } from '../render/text.js';
@@ -28,12 +28,23 @@ export const actTool = defineTool({
       .optional()
       .describe('Per-step wait for actionability (default 5000).'),
     continueOnError: z.boolean().optional(),
+    dismiss: z
+      .array(LocatorSchema)
+      .max(5)
+      .optional()
+      .describe(
+        'Popups to click away when they cover or hide the element of a step, e.g. a "Later" or "Close" button.',
+      ),
   },
   compactSchema: {
     target: CompactTarget,
     actions: z.array(CompactStep).describe('Steps, in order.'),
     timeoutMs: z.number().optional(),
     continueOnError: z.boolean().optional(),
+    dismiss: z
+      .array(z.looseObject({}))
+      .optional()
+      .describe('Locators of popups to click away if they block a step.'),
   },
   async handle(input, { sessions, cursors }) {
     const client = await sessions.current();
@@ -42,6 +53,7 @@ export const actTool = defineTool({
       ...(input.target === undefined ? {} : { target: input.target }),
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
       ...(input.continueOnError === undefined ? {} : { continueOnError: input.continueOnError }),
+      ...(input.dismiss === undefined ? {} : { dismiss: input.dismiss }),
     });
     const { data } = result;
     // The next `snapshot changesOnly` of this page continues from after the actions.
@@ -58,7 +70,12 @@ function renderSteps(steps: MethodData<'action.run'>['steps']): string {
   return steps
     .map((step, index) => {
       const timing = `${step.timings.actionMs} ms, settled ${step.timings.settleMs} ms`;
-      if (step.ok) return `${index + 1}. ✓ ${step.type} (${timing})`;
+      // Overlay names come from the page: quoted like refs elsewhere, kept short.
+      const dismissed = (step.dismissed ?? []).map(
+        (el) => `${el.role} ${JSON.stringify(el.name)} [${el.ref}]`,
+      );
+      const first = dismissed.length === 0 ? '' : `; dismissed ${dismissed.join(', ')} first`;
+      if (step.ok) return `${index + 1}. ✓ ${step.type} (${timing}${first})`;
       const error = step.error;
       const hint = error?.hint === undefined ? '' : `\n   Hint: ${error.hint}`;
       return `${index + 1}. ✗ ${step.type}: [${error?.code ?? 'INTERNAL'}] ${error?.message ?? 'failed'}${hint}`;

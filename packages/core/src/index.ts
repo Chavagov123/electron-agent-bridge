@@ -20,6 +20,7 @@ export {
 } from './errors/bridge-error.js';
 export {
   ActionSchema,
+  MAX_DISMISSALS_PER_STEP,
   ObservationsSchema,
   ResolvedElementSchema,
   StepResultSchema,

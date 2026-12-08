@@ -18,6 +18,30 @@ async function connectedWith(overrides: Record<string, unknown>) {
 }
 
 describe('act tool', () => {
+  it('passes dismiss through and shows the overlays a step clicked away', async () => {
+    const client = await connectedWith({
+      'action.run': actResponse({
+        steps: [
+          {
+            type: 'click',
+            ok: true,
+            timings: { actionMs: 40, settleMs: 50 },
+            dismissed: [{ ref: 'e88', role: 'button', name: 'Remind Later' }],
+          },
+        ],
+      }),
+    });
+    const dismiss = [{ role: 'button', name: 'Remind Later' }];
+    const result = await callText(client, 'act', {
+      actions: [{ type: 'click', locator: { role: 'button', name: 'Save' } }],
+      dismiss,
+    });
+    expect(calls[0]?.params).toMatchObject({ dismiss });
+    expect(result.text).toContain(
+      '1. ✓ click (40 ms, settled 50 ms; dismissed button "Remind Later" [e88] first)',
+    );
+  });
+
   it('renders steps, what the app did and the page changes, all page text untrusted', async () => {
     const client = await connectedWith({
       'action.run': actResponse({

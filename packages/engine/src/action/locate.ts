@@ -16,6 +16,8 @@ const TRANSIENT = new Set<ErrorCode>([
   'TIMEOUT',
 ]);
 const POLL_MS = 50;
+/** What an overlay can cause: covering the element, or (a modal) hiding the page behind it. */
+const BLOCKED = new Set<ErrorCode>(['OCCLUDED', 'NOT_FOUND', 'HIDDEN']);
 
 const HINTS: Partial<Record<ErrorCode, string>> = {
   NOT_FOUND:
@@ -38,7 +40,13 @@ const HINTS: Partial<Record<ErrorCode, string>> = {
 export async function waitForTarget(
   client: PageAgentClient,
   clock: Clock,
-  request: { locator: Locator; requirements: Requirements; deadline: number },
+  request: {
+    locator: Locator;
+    requirements: Requirements;
+    deadline: number;
+    /** Called while the element is blocked; `true` if it cleared something away (look again at once). */
+    onBlocked?: () => Promise<boolean>;
+  },
 ): Promise<ActionTarget> {
   for (;;) {
     try {
@@ -51,6 +59,7 @@ export async function waitForTarget(
       if (!TRANSIENT.has(failure.code) || clock.now() >= request.deadline) {
         throw withHint(failure.code, failure.message);
       }
+      if (BLOCKED.has(failure.code) && (await request.onBlocked?.())) continue;
       await clock.sleep(POLL_MS);
     }
   }
