@@ -259,6 +259,30 @@ describe('observations and conditions', () => {
     expect(capped).toBeGreaterThanOrEqual(55);
   });
 
+  it('does not wait out a script-driven animation, but waits for other changes during it', async () => {
+    setPage('<div id="bar"></div><div id="list"></div>');
+    const bar = document.getElementById('bar')!;
+    let width = 0;
+    const animation = setInterval(() => {
+      bar.style.width = `${String(++width)}px`;
+    }, 2);
+    try {
+      expect(value(await agent.quiet(30, 400))).toBeLessThan(200);
+      // A new element appearing during the animation still resets the wait.
+      const list = document.getElementById('list')!;
+      const adding = setInterval(() => {
+        list.append('x');
+      }, 5);
+      const waited = agent.quiet(30, 400);
+      setTimeout(() => {
+        clearInterval(adding);
+      }, 120);
+      expect(value(await waited)).toBeGreaterThanOrEqual(120);
+    } finally {
+      clearInterval(animation);
+    }
+  });
+
   it('waits longer while focus is in a field that shows suggestions after a debounce', async () => {
     setPage('<div role="combobox"><input id="item"></div><input id="plain">');
     (document.getElementById('plain') as HTMLInputElement).focus();

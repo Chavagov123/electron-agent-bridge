@@ -35,14 +35,31 @@ export function liveState(doc: Document, refs: RefTable): LiveState {
 }
 
 /**
+ * Style changes an element may make before it counts as animating: script-driven animations (a toast's
+ * progress bar, a carousel) rewrite one element's `style` every frame, so the page is never quiet.
+ */
+const ANIMATING_AFTER = 3;
+
+/**
  * Resolves once the DOM has been quiet for `idleMs` (no mutations), or after `capMs` at the latest.
  * Returns the time waited. Lets the page react to an action before its effects are reported.
+ *
+ * An element whose `style` keeps changing is animating from script: after its first few changes (which
+ * still count, so a dialog shown with `style` is waited for), its further `style` changes do not.
  */
 export function quiet(win: Window, idleMs: number, capMs: number): Promise<number> {
   const started = win.performance.now();
   let last = started;
-  const observer = new MutationObserver(() => {
-    last = win.performance.now();
+  const styleChanges = new WeakMap<Node, number>();
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === 'attributes' && record.attributeName === 'style') {
+        const count = (styleChanges.get(record.target) ?? 0) + 1;
+        styleChanges.set(record.target, count);
+        if (count > ANIMATING_AFTER) continue;
+      }
+      last = win.performance.now();
+    }
   });
   observer.observe(win.document, { subtree: true, childList: true, attributes: true, characterData: true });
   return new Promise((resolve) => {
