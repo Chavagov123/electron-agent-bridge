@@ -39,11 +39,14 @@ export const CompactStep = z
       'click {locator,button?,clickCount?,modifiers?[]}; hover/check/uncheck {locator}.',
   );
 
-/** Paging fields without per-field descriptions (the tool descriptions explain newOnly). */
+/** The page a tool works on, shared by every page tool. */
+export const CompactTarget = z.string().optional().describe('Page name/id; default focused.');
+
+/** Paging fields with a few words each (the tool descriptions explain newOnly). */
 export const compactPaging = {
-  newOnly: z.boolean().optional(),
-  since: z.number().optional(),
-  limit: z.number().optional(),
+  newOnly: z.boolean().optional().describe('Only entries new since your last call.'),
+  since: z.number().optional().describe('Resume after this seq.'),
+  limit: z.number().optional().describe('Max entries.'),
 };
 
 /** Wait conditions, flattened. */

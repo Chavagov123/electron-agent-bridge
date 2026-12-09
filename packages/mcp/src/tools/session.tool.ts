@@ -16,12 +16,14 @@ import { appKey } from './cursor-key.js';
 
 export const sessionTool = defineTool({
   name: 'session',
+  title: 'Session',
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   description:
-    'Manage the connection to an Electron app. action=list shows running bridge-enabled apps; connect ' +
-    'attaches (newest app, or the given pid); launch starts an unmodified app with the bridge injected ' +
-    '(executable + args; the app is closed with the session); status; close. recordStart records what ' +
-    'users do in the app and what you run with act; recordStop returns it as a flow (YAML for eab run), ' +
-    'also written to `out` when given.',
+    'Connect to an Electron app; call this before any other tool. action=list shows running bridge-enabled ' +
+    'apps; connect joins one (newest, or pid); launch starts an unmodified app with the bridge injected ' +
+    '(closed again with the session); attach joins an app started with --remote-debugging-port (pages only: ' +
+    'no ipc, app or main logs); status; close ends the session. recordStart/recordStop record user and act ' +
+    'steps as a flow (YAML for eab run). Returns the app, your role and capabilities, or the flow.',
   inputSchema: {
     action: z.enum(['list', 'connect', 'launch', 'attach', 'status', 'close', 'recordStart', 'recordStop']),
     port: z
@@ -46,8 +48,11 @@ export const sessionTool = defineTool({
       .optional()
       .describe('For launch: the app executable, or the Electron binary with the app folder in args.'),
     args: z.array(z.string()).max(100).optional().describe('For launch: arguments for the app.'),
-    cwd: z.string().optional(),
-    strategy: z.enum(['auto', 'node-options', 'inspector']).optional(),
+    cwd: z.string().optional().describe('For launch: working directory.'),
+    strategy: z
+      .enum(['auto', 'node-options', 'inspector'])
+      .optional()
+      .describe('For launch: how the bridge is injected; default auto.'),
     allowPackaged: z
       .boolean()
       .optional()
@@ -60,6 +65,21 @@ export const sessionTool = defineTool({
       .boolean()
       .optional()
       .describe('For launch: let stores built with Redux DevTools support register for `state`.'),
+  },
+  compactSchema: {
+    action: z.enum(['list', 'connect', 'launch', 'attach', 'status', 'close', 'recordStart', 'recordStop']),
+    pid: z.number().optional().describe('connect: app pid; default newest.'),
+    role: z.enum(['controller', 'observer']).optional(),
+    executable: z.string().optional().describe('launch: app executable.'),
+    args: z.array(z.string()).optional(),
+    cwd: z.string().optional(),
+    strategy: z.enum(['auto', 'node-options', 'inspector']).optional(),
+    allowPackaged: z.boolean().optional(),
+    allowEval: z.boolean().optional(),
+    stateShim: z.boolean().optional(),
+    port: z.number().optional().describe('attach: remote debugging port.'),
+    out: z.string().optional().describe('recordStop: file to write.'),
+    name: z.string().optional(),
   },
   async handle(input, { sessions, cursors }) {
     switch (input.action) {
