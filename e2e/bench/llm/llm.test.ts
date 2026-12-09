@@ -155,6 +155,48 @@ describe('OpenAI-compatible client', () => {
     expect((await client(fetch).next('system', goal, TOOLS)).stop).toBe('length');
   });
 
+  it('sends a reply back as received, provider fields included, with the ids its results use', async () => {
+    const signed = {
+      content: null,
+      reasoning_content: 'thinking',
+      tool_calls: [
+        {
+          type: 'function',
+          function: { name: 'act', arguments: '{"target":"x"}' },
+          extra_content: { google: { thought_signature: 'sig' } },
+        },
+      ],
+    };
+    const { fetch, requests } = server(choice(signed, 'tool_calls'), choice({ content: 'Done.' }));
+    const model = client(fetch);
+    const reply = await model.next('system', goal, TOOLS);
+    const [call] = reply.calls;
+    await model.next(
+      'system',
+      [
+        ...goal,
+        { role: 'assistant', text: reply.text, calls: reply.calls, raw: reply.raw },
+        { role: 'tools', results: [{ id: call?.id ?? '', name: 'act', text: 'ok', isError: false }] },
+      ],
+      TOOLS,
+    );
+    const messages = requests[1]?.body['messages'] as Record<string, unknown>[];
+    expect(messages[2]).toEqual({
+      role: 'assistant',
+      content: null,
+      reasoning_content: 'thinking',
+      tool_calls: [{ ...signed.tool_calls[0], id: call?.id }],
+    });
+    expect(messages[3]).toEqual({ role: 'tool', tool_call_id: call?.id, content: 'ok' });
+  });
+
+  it('fails on a reply without choices, with the error a gateway put in it', async () => {
+    const { fetch } = server({ error: { message: 'upstream provider error' } });
+    await expect(client(fetch).next('system', goal, TOOLS)).rejects.toThrow(
+      'the server returned no choices: upstream provider error',
+    );
+  });
+
   it('retries rate limits and server errors, then fails with the status and no key', async () => {
     const retried = server({ status: 429, retryAfter: '1' }, { status: 503 }, choice({ content: 'ok' }));
     const sleep = vi.fn(() => Promise.resolve());
@@ -211,6 +253,10 @@ describe('prompted replies', () => {
       input: { text: 'a } b' },
     });
     expect(parsePrompted('The order is saved.', 'c')).toBeUndefined();
+    // Braces in prose or a thinking block before the call do not hide it.
+    expect(
+      parsePrompted('<think>fill {customer}, then {save}</think> {"tool":"act","input":{"n":1}}', 'c'),
+    ).toMatchObject({ name: 'act', input: { n: 1 } });
     expect(parsePrompted('{"answer": 3}', 'c')).toBeUndefined();
     expect(parsePrompted('{"tool":"act","input":[1]}', 'c')).toMatchObject({
       invalid: expect.any(String) as unknown,
