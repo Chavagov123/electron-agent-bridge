@@ -128,6 +128,9 @@ async function fill(locator: Locator, value: string, context: StepContext): Prom
       hint: 'Use check/uncheck for checkboxes, select for dropdowns, upload for file inputs.',
     });
   }
+  // What a password field holds is never repeated in notes or errors.
+  const shown = (text: string | undefined): string =>
+    target.inputType === 'password' ? 'a different value' : JSON.stringify(text ?? '');
   await context.client.invoke('focus', [target.ref, true]);
   if (value === '') await context.input.press('Delete');
   else await context.input.insertText(value);
@@ -136,7 +139,10 @@ async function fill(locator: Locator, value: string, context: StepContext): Prom
   if (sameCharacters(typed, value)) {
     context.notes.push({
       code: LIMITATION_CODES.approximate,
-      message: `${target.ref} formatted the typed value as ${JSON.stringify(typed ?? '')}.`,
+      message:
+        target.inputType === 'password'
+          ? `${target.ref} formatted the typed value.`
+          : `${target.ref} formatted the typed value as ${JSON.stringify(typed ?? '')}.`,
     });
     return;
   }
@@ -146,7 +152,7 @@ async function fill(locator: Locator, value: string, context: StepContext): Prom
   if (normalise(set) !== normalise(value) && !sameCharacters(set, value)) {
     throw new BridgeError(
       'INTERNAL',
-      `could not fill ${target.ref}: after typing and setting the value it shows ${JSON.stringify(set ?? '')}`,
+      `could not fill ${target.ref}: after typing and setting the value it shows ${shown(set)}`,
       {
         hint:
           'The field may be masked or controlled by the page. Type the value as the field shows it (for ' +
@@ -160,11 +166,21 @@ async function fill(locator: Locator, value: string, context: StepContext): Prom
   });
 }
 
-/** Whether two values hold the same letters and digits, apart from formatting (spaces, dashes, brackets). */
+/**
+ * Whether two values are the same apart from formatting a mask adds or drops: spaces, brackets, a dash or
+ * slash between two characters (555-1234, 12/34), a comma grouping thousands (1,000). Characters that
+ * change the value (a decimal point, a minus or plus sign, an @) must match.
+ */
 function sameCharacters(shown: string | undefined, wanted: string): boolean {
-  const core = (text: string): string => text.replace(/[^\p{L}\p{N}]/gu, '');
-  const want = core(wanted);
-  return want !== '' && core(shown ?? '') === want;
+  const want = significant(wanted);
+  return want !== '' && significant(shown ?? '') === want;
+}
+
+function significant(text: string): string {
+  return text
+    .replace(/[\s()[\]]/gu, '')
+    .replace(/(?<=[\p{L}\p{N}])[-/](?=[\p{L}\p{N}])/gu, '')
+    .replace(/(?<=\p{N}),(?=\p{N}{3}(?!\p{N}))/gu, '');
 }
 
 async function fillField(

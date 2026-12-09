@@ -219,6 +219,13 @@ describe('find', () => {
     expect(value(agent.snapshot({})).text).toContain('row "" [');
   });
 
+  it('matches rows by content only when a row is asked for, not for name-only locators', () => {
+    setPage(`<table><tr><td>Item 1</td><td><button>Save line</button></td></tr></table>`);
+    const roles = value(agent.find({ name: 'Save line' }, 5)).matches.map((match) => match.role);
+    expect(roles).toContain('button');
+    expect(roles).not.toContain('row');
+  });
+
   it('reports invalid CSS as invalid params', () => {
     expect(agent.find({ css: '[[' }, 5)).toMatchObject({ ok: false, code: 'INVALID_PARAMS' });
   });

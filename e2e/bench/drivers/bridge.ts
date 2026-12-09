@@ -25,13 +25,27 @@ export const bridgeDriver: Driver = {
   async open(task, userDataDir) {
     const endpoint = isolatedEndpoint();
     const app = await started(task, userDataDir, endpoint);
-    const port = app.port;
-    const mcp = await startMcpClient(endpoint.env);
-    const connected = await mcp.call('session', { action: 'connect', pid: app.pid });
-    if (connected.isError) throw new Error(connected.text);
-    const { tools } = await mcp.client.listTools();
+    let mcp: McpTestClient | undefined;
+    // A driver that fails to open after its app started must not leave the app running: it would hold
+    // its files and single-instance lock against the next attempt.
+    const end = async (): Promise<void> => {
+      await mcp?.close().catch(() => undefined);
+      await app.dispose();
+      endpoint.cleanup();
+    };
+    let tools: Awaited<ReturnType<McpTestClient['client']['listTools']>>['tools'];
+    try {
+      mcp = await startMcpClient(endpoint.env);
+      const connected = await mcp.call('session', { action: 'connect', pid: app.pid });
+      if (connected.isError) throw new Error(connected.text);
+      ({ tools } = await mcp.client.listTools());
+    } catch (error) {
+      await end();
+      throw error;
+    }
+    const client = mcp;
     const session: DriverSession = {
-      probe: cdpProbe(port, task.app, userDataDir),
+      probe: cdpProbe(app.port, task.app, app.profile),
       agent: {
         tools: tools.map((listed) => {
           const input_schema: Record<string, unknown> = { ...listed.inputSchema };
@@ -39,16 +53,12 @@ export const bridgeDriver: Driver = {
           return { name: listed.name, description: listed.description ?? '', input_schema };
         }),
         async call(name, input) {
-          const { text, isError } = await mcp.call(name, input);
+          const { text, isError } = await client.call(name, input);
           return isError ? `Error: ${text}` : text;
         },
       },
-      run: (current, meter) => scriptFor(SCRIPTS, current.id, 'bridge')(tool(mcp, meter)),
-      async dispose() {
-        await mcp.close();
-        await app.dispose();
-        endpoint.cleanup();
-      },
+      run: (current, meter) => scriptFor(SCRIPTS, current.id, 'bridge')(tool(client, meter)),
+      dispose: end,
     };
     return session;
   },
@@ -61,9 +71,14 @@ export const bridgeDriver: Driver = {
 async function started(task: Task, userDataDir: string, endpoint: IsolatedEndpoint): Promise<LaunchedApp> {
   if (isFixture(task)) {
     const app = await launchApp(task, userDataDir, { ...endpoint.env, EAB_ENABLE: '1' });
-    await waitFor(() => existsSync(join(endpoint.directory, handshakeFileName(app.pid))), {
-      what: 'handshake file',
-    });
+    try {
+      await waitFor(() => existsSync(join(endpoint.directory, handshakeFileName(app.pid))), {
+        what: 'handshake file',
+      });
+    } catch (error) {
+      await app.dispose();
+      throw error;
+    }
     return app;
   }
   const plan = launchPlan(task, userDataDir);
@@ -81,7 +96,7 @@ async function started(task: Task, userDataDir: string, endpoint: IsolatedEndpoi
   try {
     const port = await debuggingPort(plan.profile);
     await whenReady(task, port);
-    return { pid: launched.pid, port, dispose: launched.close };
+    return { pid: launched.pid, port, profile: plan.profile, dispose: launched.close };
   } catch (error) {
     // An app left running keeps its files locked (and its single-instance lock) against the next launch.
     await launched.close();

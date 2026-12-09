@@ -11,14 +11,24 @@ export const cdpDriver: Driver = {
   async open(task, userDataDir) {
     const app = await launchApp(task, userDataDir);
     const { port } = app;
-    const page = await CdpPage.connect(await pageUrl(port, task.app));
-    const agent = await cdpTools(port, page);
+    let page: CdpPage | undefined;
+    let agent: AgentTools;
+    try {
+      page = await CdpPage.connect(await pageUrl(port, task.app));
+      agent = await cdpTools(port, page);
+    } catch (error) {
+      // Do not leave the app running (it would hold its files against the next attempt).
+      page?.close();
+      await app.dispose();
+      throw error;
+    }
+    const main = page;
     const session: DriverSession = {
-      probe: cdpProbe(port, task.app, userDataDir),
+      probe: cdpProbe(port, task.app, app.profile),
       agent,
-      run: (current, meter) => scriptFor(SCRIPTS, current.id, 'cdp')({ page, port, meter }),
+      run: (current, meter) => scriptFor(SCRIPTS, current.id, 'cdp')({ page: main, port, meter }),
       async dispose() {
-        page.close();
+        main.close();
         await app.dispose();
       },
     };

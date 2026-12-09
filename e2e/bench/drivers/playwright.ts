@@ -50,7 +50,7 @@ export const playwrightDriver: Driver = {
       throw error;
     }
     const session: DriverSession = {
-      probe: playwrightProbe(app, page, userDataDir),
+      probe: playwrightProbe(app, page, plan.profile),
       agent: playwrightTools(app, page),
       run: (current, meter) => scriptFor(SCRIPTS, current.id, 'playwright')(app, page, meter),
       dispose: end,

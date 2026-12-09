@@ -97,6 +97,48 @@ describe('steps', () => {
     expect(limitations[0]?.message).toBe('e1 formatted the typed value as "+91 98765-43210".');
   });
 
+  it('fill does not take a changed value for formatting (a lost decimal point or sign)', async () => {
+    for (const [wanted, held] of [
+      ['1.5', '15'],
+      ['-5', '5'],
+      ['+15551234', '15551234'],
+      ['a@b.c', 'ab.c'],
+    ] as const) {
+      const page = new FakeAgentPage(
+        base({}, { state: () => ({ value: held }), setValue: () => ({ value: held }) }),
+      );
+      const { step: done } = await step(page, { type: 'fill', locator: { ref: 'e1' }, value: wanted });
+      expect(done?.ok, `${wanted} shown as ${held}`).toBe(false);
+    }
+    for (const [wanted, held] of [
+      ['5551234', '(555) 123-4'],
+      ['555-1234', '5551234'],
+      ['1000', '1,000'],
+    ] as const) {
+      const page = new FakeAgentPage(base({}, { state: () => ({ value: held }) }));
+      const { step: done } = await step(page, { type: 'fill', locator: { ref: 'e1' }, value: wanted });
+      expect(done?.ok, `${wanted} shown as ${held}`).toBe(true);
+    }
+  });
+
+  it('fill never repeats what a password field holds', async () => {
+    const formatted = new FakeAgentPage(
+      base({ inputType: 'password' }, { state: () => ({ value: 'hunter 2' }) }),
+    );
+    const kept = await step(formatted, { type: 'fill', locator: { ref: 'e1' }, value: 'hunter2' });
+    expect(kept.limitations[0]?.message).toBe('e1 formatted the typed value.');
+    const refused = new FakeAgentPage(
+      base(
+        { inputType: 'password' },
+        { state: () => ({ value: 'hunt' }), setValue: () => ({ value: 'hunt' }) },
+      ),
+    );
+    const { step: done } = await step(refused, { type: 'fill', locator: { ref: 'e1' }, value: 'hunter2' });
+    expect(done?.error?.message).toBe(
+      'could not fill e1: after typing and setting the value it shows a different value',
+    );
+  });
+
   it('fill falls back to setting the value directly when typing was rejected, and says so', async () => {
     let value = '';
     const setValue: unknown[] = [];

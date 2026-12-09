@@ -173,6 +173,8 @@ export interface LaunchedApp {
   readonly pid: number;
   /** The app's remote debugging port (for the probe and the CDP driver). */
   readonly port: number;
+  /** The Chromium profile it runs with (a sandbox or seed has its own): where its settings are. */
+  readonly profile: string;
   dispose(): Promise<void>;
 }
 
@@ -221,7 +223,12 @@ export async function launchApp(
       env,
       args: [`--user-data-dir=${dir}`, '--remote-debugging-port=0'],
     });
-    return { pid: app.pid, port: await debuggingPort(dir), dispose: app.dispose };
+    try {
+      return { pid: app.pid, port: await debuggingPort(dir), profile: dir, dispose: app.dispose };
+    } catch (error) {
+      await app.dispose();
+      throw error;
+    }
   }
   const child = spawn(
     plan.executable,
@@ -242,7 +249,7 @@ export async function launchApp(
   try {
     const port = await debuggingPort(plan.profile);
     await whenReady(task, port);
-    return { pid, port, dispose };
+    return { pid, port, profile: plan.profile, dispose };
   } catch (error) {
     await dispose();
     throw error;

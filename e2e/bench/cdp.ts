@@ -32,6 +32,13 @@ export class CdpPage {
 
   private constructor(socket: WebSocket) {
     this.#socket = socket;
+    // A page that closes or reloads its socket must fail what is waiting on it, not leave it hanging.
+    const fail = (): void => {
+      for (const pending of this.#pending.values()) pending.reject(new Error('the page connection closed'));
+      this.#pending.clear();
+    };
+    socket.addEventListener('close', fail);
+    socket.addEventListener('error', fail);
     socket.addEventListener('message', (event) => {
       const raw = String(event.data);
       const message = JSON.parse(raw) as {
@@ -74,6 +81,9 @@ export class CdpPage {
 
   /** Send a command; resolves with the result and the raw JSON reply (what a client would read). */
   send(method: string, params: object = {}): Promise<{ result: unknown; raw: string }> {
+    if (this.#socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error(`cannot send ${method}: the page connection is closed`));
+    }
     const id = this.#nextId++;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });

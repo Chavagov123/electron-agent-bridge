@@ -166,8 +166,12 @@ function matches(node: TreeNode, locator: Locator, head: string | undefined): bo
 function labelOf(node: TreeNode, head: string, locator: Locator): string {
   if (node.role === undefined) return textOf(head);
   const label = nameOf(head);
-  // Rows are listed without a name (their cells follow); match them by their content, as role locators do.
-  return label === '' && node.role === ROW && locator.name !== undefined ? contentName(node.el) : label;
+  // Rows are listed without a name (their cells follow): a locator asking for a row by name matches its
+  // content. Name-only locators do not, or every row holding a control would match it too.
+  const askedForRow = locator.role?.toLowerCase() === ROW;
+  return label === '' && node.role === ROW && askedForRow && locator.name !== undefined
+    ? contentName(node.el)
+    : label;
 }
 
 /** Describe matched elements for the agent (refs are assigned on demand). */
