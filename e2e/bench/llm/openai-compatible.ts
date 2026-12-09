@@ -30,9 +30,16 @@ interface WireCall {
   function?: { name?: string; arguments?: unknown };
 }
 
+interface WireMessage {
+  content?: string | null;
+  tool_calls?: WireCall[];
+}
+
 interface WireReply {
-  choices?: { message?: { content?: string | null; tool_calls?: WireCall[] }; finish_reason?: string }[];
+  choices?: { message?: WireMessage; finish_reason?: string }[];
   usage?: { prompt_tokens?: number; completion_tokens?: number };
+  /** Some gateways (OpenRouter) report provider failures in a 200 reply. */
+  error?: { message?: string };
 }
 
 const RETRIED = new Set([408, 429, 500, 502, 503, 504]);
@@ -105,6 +112,7 @@ function nativeMessages(turn: Turn): unknown[] {
     case 'user':
       return [{ role: 'user', content: turn.text }];
     case 'assistant':
+      if (isObject(turn.raw)) return [replayed(turn.raw, turn.calls)];
       return [
         {
           role: 'assistant',
@@ -145,12 +153,34 @@ function promptedMessages(turn: Turn): unknown[] {
 /** A reply's text, tool calls (native or prompted), stop reason and usage. */
 function readReply(reply: WireReply, prompted: boolean, newId: () => string): Reply {
   const choice = reply.choices?.[0];
-  const text = typeof choice?.message?.content === 'string' ? choice.message.content : '';
-  const calls = prompted ? promptedCalls(text, newId) : nativeCalls(choice?.message?.tool_calls, newId);
+  if (choice === undefined) throw new Error(`the server returned no choices${errorOf(reply)}`);
+  const message = choice.message ?? {};
+  const text = typeof message.content === 'string' ? message.content : '';
+  const calls = prompted ? promptedCalls(text, newId) : nativeCalls(message.tool_calls, newId);
   // Some servers (Ollama) finish with "stop" even when they called tools: the calls decide.
-  const stop: Stop = calls.length > 0 ? 'tools' : stopOf(choice?.finish_reason);
+  const stop: Stop = calls.length > 0 ? 'tools' : stopOf(choice.finish_reason);
   const usage = usageOf(reply.usage);
-  return { text, calls, stop, ...(usage ? { usage } : {}) };
+  // Native replies go back as received: providers attach fields of their own to tool calls (Gemini's
+  // thought signatures, DeepSeek's reasoning) and reject a follow-up without them.
+  const raw = prompted ? undefined : choice.message;
+  return { text, calls, stop, ...(usage ? { usage } : {}), ...(raw ? { raw } : {}) };
+}
+
+function errorOf(reply: WireReply): string {
+  const message = reply.error?.message;
+  return message === undefined || message === '' ? '' : `: ${message}`;
+}
+
+/** The assistant's own message, with the ids the loop's tool results use (servers may omit them). */
+function replayed(message: WireMessage, calls: readonly ToolCall[]): unknown {
+  const { tool_calls: wire, ...rest } = message;
+  return {
+    ...rest,
+    role: 'assistant',
+    ...(wire === undefined || wire.length === 0
+      ? {}
+      : { tool_calls: wire.map((call, index) => ({ ...call, id: calls[index]?.id ?? call.id })) }),
+  };
 }
 
 function promptedCalls(text: string, newId: () => string): ToolCall[] {

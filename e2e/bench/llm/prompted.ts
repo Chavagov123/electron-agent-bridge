@@ -17,9 +17,18 @@ export function promptedSystem(system: string, tools: readonly ToolSpec[]): stri
   );
 }
 
-/** The tool call in a prompted reply, if it is one. */
+/** The tool call in a prompted reply, if it is one: the first JSON object in it that names a tool. */
 export function parsePrompted(text: string, id: string): ToolCall | undefined {
-  const json = firstObject(text.replace(/```(?:json)?/g, ''));
+  const cleaned = text.replace(/```(?:json)?/g, '');
+  // Prose or a thinking block may hold other braces first: try each object in turn.
+  for (let start = cleaned.indexOf('{'); start >= 0; start = cleaned.indexOf('{', start + 1)) {
+    const call = toolCall(objectAt(cleaned, start), id);
+    if (call !== undefined) return call;
+  }
+  return undefined;
+}
+
+function toolCall(json: string | undefined, id: string): ToolCall | undefined {
   if (json === undefined) return undefined;
   let parsed: unknown;
   try {
@@ -48,10 +57,8 @@ export function renderPromptedResult(name: string, text: string): string {
   return `Result of ${name}:\n${text}`;
 }
 
-/** The first balanced {...} in the text, minding strings. */
-function firstObject(text: string): string | undefined {
-  const start = text.indexOf('{');
-  if (start < 0) return undefined;
+/** The balanced {...} starting at `start`, minding strings. */
+function objectAt(text: string, start: number): string | undefined {
   let depth = 0;
   let inString = false;
   for (let index = start; index < text.length; index++) {
