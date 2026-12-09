@@ -37,9 +37,38 @@ describe('act tool', () => {
       dismiss,
     });
     expect(calls[0]?.params).toMatchObject({ dismiss });
+    expect(result.text).toContain('1. ✓ click (40 ms, settled 50 ms; clicked 1 popup away first)');
+    // The popup's name is page text: only inside the untrusted block.
+    const [trusted = '', fenced = ''] = result.text.split('Clicked away:');
+    expect(trusted).not.toContain('Remind Later');
+    expect(fenced).toContain('step 1: button "Remind Later" [e88]');
+  });
+
+  it('says what a failed step clicked away', async () => {
+    const client = await connectedWith({
+      'action.run': actResponse({
+        steps: [
+          {
+            type: 'click',
+            ok: false,
+            timings: { actionMs: 300, settleMs: 0 },
+            error: { code: 'OCCLUDED', message: 'the element is covered' },
+            dismissed: [
+              { ref: 'e88', role: 'button', name: 'Later' },
+              { ref: 'e89', role: 'button', name: 'Later' },
+            ],
+          },
+        ],
+      }),
+    });
+    const result = await callText(client, 'act', {
+      actions: [{ type: 'click', locator: { role: 'button', name: 'Save' } }],
+      dismiss: [{ role: 'button', name: 'Later' }],
+    });
     expect(result.text).toContain(
-      '1. ✓ click (40 ms, settled 50 ms; dismissed button "Remind Later" [e88] first)',
+      '1. ✗ click (clicked 2 popups away first): [OCCLUDED] the element is covered',
     );
+    expect(result.text).toContain('step 1: button "Later" [e89]');
   });
 
   it('renders steps, what the app did and the page changes, all page text untrusted', async () => {

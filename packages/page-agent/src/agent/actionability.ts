@@ -118,6 +118,56 @@ export async function actionTarget(
   return describe(el, { x: x + offset.x, y: y + offset.y }, healed, context.refs);
 }
 
+const CLICKABLE: Requirements = { enabled: true, hitTest: true };
+/** Open modals: they block (and hide from the tree) the whole page behind them. */
+const MODAL = '[aria-modal="true"], dialog[open]';
+
+/**
+ * The `dismiss` element, if it can be clicked now and belongs to what blocks `target`: the popup that
+ * covers it (the two share a container the target is not in), or an open modal. `null` otherwise, so a
+ * button elsewhere that happens to match (the page's own "Close") is never clicked.
+ */
+export async function blockingOverlay(
+  target: Locator,
+  dismiss: Locator,
+  context: ActionabilityContext,
+): Promise<ActionTarget | null> {
+  let overlay: ActionTarget;
+  try {
+    overlay = await actionTarget(dismiss, CLICKABLE, context);
+  } catch {
+    return null;
+  }
+  const id = parseRef(overlay.ref);
+  const el = id === undefined ? undefined : context.refs.element(id);
+  if (!el) return null;
+  const modal = el.closest(MODAL);
+  if (modal !== null && !isHidden(modal)) return overlay;
+  let blocked: Element;
+  try {
+    blocked = resolveOne(target, context).el;
+  } catch {
+    return null; // Not there (yet): nothing covers it.
+  }
+  if (isHidden(blocked)) return null;
+  const rect = blocked.getBoundingClientRect();
+  const hit = deepElementFromPoint(
+    blocked.ownerDocument,
+    rect.left + rect.width / 2,
+    rect.top + rect.height / 2,
+  );
+  if (!hit || composedContains(blocked, hit)) return null;
+  const shared = commonAncestor(el, hit);
+  return shared !== null && !composedContains(shared, blocked) ? overlay : null;
+}
+
+function commonAncestor(a: Element, b: Node): Element | null {
+  for (let current: Element | null = a; current; current = current.parentElement) {
+    if (composedContains(current, b)) return current;
+  }
+  return null;
+}
+
 function describe(
   el: Element,
   point: { x: number; y: number },

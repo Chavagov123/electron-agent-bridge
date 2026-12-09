@@ -45,23 +45,37 @@ const ANIMATING_AFTER = 3;
  * Returns the time waited. Lets the page react to an action before its effects are reported.
  *
  * An element whose `style` keeps changing is animating from script: after its first few changes (which
- * still count, so a dialog shown with `style` is waited for), its further `style` changes do not.
+ * still count, so a dialog shown with `style` is waited for), its further `style` changes do not, unless
+ * they show or hide it (display, visibility, opacity): a popup fading in or out is waited for.
  */
 export function quiet(win: Window, idleMs: number, capMs: number): Promise<number> {
   const started = win.performance.now();
   let last = started;
   const styleChanges = new WeakMap<Node, number>();
+  const parsed = win.document.createElement('div');
+  const shownBy = (style: string | null): string => {
+    parsed.setAttribute('style', style ?? '');
+    return `${parsed.style.display}|${parsed.style.visibility}|${parsed.style.opacity}`;
+  };
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       if (record.type === 'attributes' && record.attributeName === 'style') {
         const count = (styleChanges.get(record.target) ?? 0) + 1;
         styleChanges.set(record.target, count);
-        if (count > ANIMATING_AFTER) continue;
+        const target = record.target as Element;
+        if (count > ANIMATING_AFTER && shownBy(record.oldValue) === shownBy(target.getAttribute('style')))
+          continue;
       }
       last = win.performance.now();
     }
   });
-  observer.observe(win.document, { subtree: true, childList: true, attributes: true, characterData: true });
+  observer.observe(win.document, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeOldValue: true,
+    characterData: true,
+  });
   return new Promise((resolve) => {
     const tick = (): void => {
       const now = win.performance.now();

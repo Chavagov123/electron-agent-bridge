@@ -102,10 +102,12 @@ What changed, and what was measured and left alone:
 
 - **Settling ignores script-driven animations** (changed). A toast's progress bar rewrote its `style`
   every 10 ms (151 times in 1.5 s), so the page was never quiet and the step after Save waited the full
-  500 ms cap. An element's first few `style` changes still count; later ones do not. The step after Save
-  now settles in about 240 ms.
+  500 ms cap. An element's first few `style` changes still count; later ones do not, unless they show or
+  hide it (a fade is still waited for). The step after Save now settles in about 240 ms.
 - **Popups that block a step** (changed): `act` takes `dismiss`, and a covered step clicks the popup
-  away at the first look instead of waiting out its timeout. Adding an item went from 9.8 s to 4.5 s.
+  away at the first look instead of waiting out its timeout. Only a button in what covers the element
+  (or in an open modal) is clicked, and the step waits until the popup has gone. Adding an item went
+  from 9.8 s to 5.0 s.
 - **Reusing the snapshot taken before acting:** not done. It is already cached and costs about 1 ms
   when nothing changed.
 - **A cache of located elements, and batching key and drag events:** not done. Locating and input take
@@ -206,17 +208,17 @@ The one raw-CDP miss was a launch that never reached the logged-in screen, not a
   was the popup: the bridge waited up to the step timeout (5 s) for a covered button to clear before
   reporting `OCCLUDED`, then the script dismissed the popup and ran the act again, while Playwright's
   overlay handler dismissed it as soon as it appeared. `act` now takes `dismiss` (locators of popups to
-  click away when they block a step). With it, the bridge was faster than Playwright on all five tasks
-  (3 runs each, sum of p50):
+  click away when they block a step). With it, the bridge was as fast as or faster than Playwright on all
+  five tasks (3 runs each, sum of p50):
 
   | Task | bridge | playwright |
   |---|---|---|
-  | version | 1.0 s | 4.1 s |
-  | add item | 4.5 s (was 9.8 s) | 5.0 s |
-  | sale | 4.6 s | 4.9 s |
-  | party | 5.2 s | 5.5 s |
-  | expense | 6.1 s | 6.5 s (one of three runs timed out on a click) |
-  | **total** | **21.4 s** | **26.0 s** |
+  | version | 0.8 s | 4.3 s |
+  | add item | 5.0 s (was 9.8 s) | 5.0 s |
+  | sale | 4.5 s | 4.9 s |
+  | party | 5.2 s | 5.7 s |
+  | expense | 5.3 s | 6.0 s |
+  | **total** | **20.6 s** | **26.0 s** |
 - **Bugs the benchmark found, now fixed:**
   - A masked phone field reformatted what was typed. `fill` used to report success even though the field
     had kept its old value. It now keeps the field's own formatting, or fails with a hint.

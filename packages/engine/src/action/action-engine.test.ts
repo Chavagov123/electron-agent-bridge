@@ -70,16 +70,26 @@ describe('ActionEngine', () => {
 
   it('clicks a `dismiss` overlay away when it covers the element, then acts at once', async () => {
     let popup = true;
+    let fading = 2;
     const page = new FakeAgentPage(
       agentWith({
         actionTarget: (...args: never[]) => {
-          const locator = args[0] as unknown as { name?: string };
-          if (locator.name === 'Later') {
-            if (!popup) throw new AgentCode('NOT_FOUND', 'no element matches');
+          const locator = args[0] as unknown as { ref?: string };
+          if (locator.ref === 'e9') {
+            // It fades out over a couple of looks after its click: not clicked again meanwhile.
+            if (!popup && fading-- <= 0) throw new AgentCode('NOT_FOUND', 'no element matches');
             return targetInfo({ ref: 'e9', name: 'Later', x: 300, y: 200 });
           }
-          if (popup) throw new AgentCode('OCCLUDED', 'the element is covered by button "Later"');
+          if (popup || fading >= 0)
+            throw new AgentCode('OCCLUDED', 'the element is covered by button "Later"');
           return targetInfo();
+        },
+        // Only the popup's own button blocks the element; the page's "Close" does not.
+        blockingOverlay: (...args: never[]) => {
+          const dismiss = args[1] as unknown as { name?: string };
+          return (popup || fading >= 0) && dismiss.name === 'Later'
+            ? targetInfo({ ref: 'e9', name: 'Later', x: 300, y: 200 })
+            : null;
         },
       }),
     );
@@ -97,8 +107,8 @@ describe('ActionEngine', () => {
     });
     const step = result.data.steps[0];
     expect(step).toMatchObject({ ok: true, dismissed: [{ ref: 'e9', role: 'button', name: 'Later' }] });
-    // No waiting out the timeout: the overlay went at the first look.
-    expect(step?.timings.actionMs).toBeLessThan(100);
+    // No waiting out the timeout: only the two looks while the popup faded out.
+    expect(step?.timings.actionMs).toBe(100);
     const releases = page
       .sent('Input.dispatchMouseEvent')
       .filter((event) => (event as { type: string }).type === 'mouseReleased');
@@ -109,10 +119,12 @@ describe('ActionEngine', () => {
     const page = new FakeAgentPage(
       agentWith({
         actionTarget: (...args: never[]) => {
-          const locator = args[0] as unknown as { name?: string };
-          if (locator.name === 'Later') return targetInfo({ ref: 'e9', name: 'Later', x: 300, y: 200 });
+          const locator = args[0] as unknown as { ref?: string };
+          // Clicked away (gone at once), but back by the next look.
+          if (locator.ref === 'e9') throw new AgentCode('NOT_FOUND', 'no element matches');
           throw new AgentCode('OCCLUDED', 'the element is covered by button "Later"');
         },
+        blockingOverlay: () => targetInfo({ ref: 'e9', name: 'Later', x: 300, y: 200 }),
       }),
     );
     const result = await run(page, [{ type: 'click', locator: { ref: 'e1' } }], {
@@ -121,6 +133,24 @@ describe('ActionEngine', () => {
     });
     expect(result.data.steps[0]).toMatchObject({ ok: false, error: { code: 'OCCLUDED' } });
     expect(result.data.steps[0]?.dismissed).toHaveLength(3);
+  });
+
+  it('never clicks a `dismiss` locator that does not block the element', async () => {
+    const page = new FakeAgentPage(
+      agentWith({
+        actionTarget: () => {
+          throw new AgentCode('NOT_FOUND', 'no element matches');
+        },
+        blockingOverlay: () => null,
+      }),
+    );
+    const result = await run(page, [{ type: 'click', locator: { ref: 'e1' } }], {
+      timeoutMs: 300,
+      dismiss: [{ role: 'button', name: 'Close' }],
+    });
+    expect(result.data.steps[0]).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    expect(result.data.steps[0]?.dismissed).toBeUndefined();
+    expect(page.sent('Input.dispatchMouseEvent')).toEqual([]);
   });
 
   it.each([
