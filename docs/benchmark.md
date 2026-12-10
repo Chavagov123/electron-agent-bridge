@@ -176,6 +176,8 @@ EAB_BENCH_LLM=1 EAB_BENCH_PROVIDER=openai-compatible EAB_BENCH_BASE_URL=http://g
 | `EAB_BENCH_HEADERS` | Extra headers as JSON |
 | `EAB_BENCH_TOOL_MODE` | `native` (function calling, the default) or `prompted` (tools described in the prompt, for models served without function calling) |
 | `EAB_BENCH_SCHEMA` | `full`, or `basic` to drop schema keywords that stricter providers and small models reject |
+| `EAB_BENCH_MAX_TOKENS` | Output cap per reply (default 8192; 1024 for local presets, whose context is often small) |
+| `EAB_BENCH_LLM_TIME_LIMIT_S` | Time per attempt, default 300. A run that hits it is recorded as failed with stop `time` |
 
 Narrow a run with `EAB_BENCH_LLM_REPS=1 EAB_BENCH_TASKS=form EAB_BENCH_DRIVERS=bridge`.
 

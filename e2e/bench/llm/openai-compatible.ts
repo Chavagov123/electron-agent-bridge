@@ -16,6 +16,10 @@ export interface OpenAiCompatibleOptions {
   readonly headers?: Readonly<Record<string, string>>;
   readonly schema: SchemaMode;
   readonly toolMode: 'native' | 'prompted';
+  /** Cap on output tokens per reply, so a model that rambles cannot fill its whole context. Default 8192. */
+  readonly maxTokens?: number;
+  /** OpenAI and Azure take `max_completion_tokens`; other servers take `max_tokens` (the default). */
+  readonly maxTokensField?: 'max_tokens' | 'max_completion_tokens';
   /** Name for results (the preset, or "openai-compatible"). */
   readonly provider?: string;
   /** Retries on 408, 429 and 5xx, with backoff. */
@@ -42,6 +46,8 @@ interface WireReply {
   error?: { message?: string };
 }
 
+const DEFAULT_MAX_TOKENS = 8192;
+
 const RETRIED = new Set([408, 429, 500, 502, 503, 504]);
 
 export function openAiCompatibleClient(options: OpenAiCompatibleOptions): ModelClient {
@@ -66,10 +72,11 @@ export function openAiCompatibleClient(options: OpenAiCompatibleOptions): ModelC
       toolMode: options.toolMode,
       schema: options.schema,
     },
-    async next(system, turns, tools): Promise<Reply> {
+    async next(system, turns, tools, signal): Promise<Reply> {
       const prompted = options.toolMode === 'prompted';
       const body = {
         model: options.model,
+        [options.maxTokensField ?? 'max_tokens']: options.maxTokens ?? DEFAULT_MAX_TOKENS,
         messages: [
           { role: 'system', content: prompted ? promptedSystem(system, tools) : system },
           ...turns.flatMap((turn) => (prompted ? promptedMessages(turn) : nativeMessages(turn))),
@@ -78,13 +85,13 @@ export function openAiCompatibleClient(options: OpenAiCompatibleOptions): ModelC
           ? {}
           : { tools: tools.map((tool) => wireTool(tool, options.schema)) }),
       };
-      return readReply(await post(JSON.stringify(body)), prompted, () => `call_${nextId++}`);
+      return readReply(await post(JSON.stringify(body), signal), prompted, () => `call_${nextId++}`);
     },
   };
 
-  async function post(body: string): Promise<WireReply> {
+  async function post(body: string, signal: AbortSignal | undefined): Promise<WireReply> {
     for (let attempt = 0; ; attempt++) {
-      const response = await send(url, { method: 'POST', headers, body });
+      const response = await send(url, { method: 'POST', headers, body, ...(signal ? { signal } : {}) });
       if (response.ok) return (await response.json()) as WireReply;
       const detail = redact((await response.text()).slice(0, 500));
       if (!RETRIED.has(response.status) || attempt >= retries) {
@@ -92,6 +99,7 @@ export function openAiCompatibleClient(options: OpenAiCompatibleOptions): ModelC
       }
       const after = Number(response.headers.get('retry-after'));
       await sleep(Number.isFinite(after) && after > 0 ? after * 1000 : 1000 * 2 ** attempt);
+      signal?.throwIfAborted();
     }
   }
 }

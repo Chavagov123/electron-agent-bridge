@@ -20,13 +20,29 @@ export interface Preset {
   readonly keyEnv?: string;
   readonly authHeader?: string;
   readonly schema: SchemaMode;
+  readonly maxTokensField?: 'max_tokens' | 'max_completion_tokens';
+  /** Output cap per reply; local presets keep it small, since their context is often only a few thousand tokens. */
+  readonly maxTokens?: number;
 }
+
+const LOCAL_MAX_TOKENS = 1024;
 
 /** Conveniences only: any setting can be overridden, and any other compatible server works through BASE_URL. */
 export const PRESETS: Readonly<Record<string, Preset>> = {
-  openai: { baseURL: 'https://api.openai.com/v1', keyEnv: 'OPENAI_API_KEY', schema: 'full' },
+  openai: {
+    baseURL: 'https://api.openai.com/v1',
+    keyEnv: 'OPENAI_API_KEY',
+    schema: 'full',
+    maxTokensField: 'max_completion_tokens',
+  },
   // e.g. https://<resource>.openai.azure.com/openai/v1
-  azure: { baseURL: '', keyEnv: 'AZURE_OPENAI_API_KEY', authHeader: 'api-key', schema: 'full' },
+  azure: {
+    baseURL: '',
+    keyEnv: 'AZURE_OPENAI_API_KEY',
+    authHeader: 'api-key',
+    schema: 'full',
+    maxTokensField: 'max_completion_tokens',
+  },
   gemini: {
     baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai',
     keyEnv: 'GEMINI_API_KEY',
@@ -37,10 +53,10 @@ export const PRESETS: Readonly<Record<string, Preset>> = {
   together: { baseURL: 'https://api.together.xyz/v1', keyEnv: 'TOGETHER_API_KEY', schema: 'full' },
   deepseek: { baseURL: 'https://api.deepseek.com/v1', keyEnv: 'DEEPSEEK_API_KEY', schema: 'full' },
   openrouter: { baseURL: 'https://openrouter.ai/api/v1', keyEnv: 'OPENROUTER_API_KEY', schema: 'full' },
-  ollama: { baseURL: 'http://127.0.0.1:11434/v1', schema: 'basic' },
-  vllm: { baseURL: 'http://127.0.0.1:8000/v1', schema: 'basic' },
-  lmstudio: { baseURL: 'http://127.0.0.1:1234/v1', schema: 'basic' },
-  llamacpp: { baseURL: 'http://127.0.0.1:8080/v1', schema: 'basic' },
+  ollama: { baseURL: 'http://127.0.0.1:11434/v1', schema: 'basic', maxTokens: LOCAL_MAX_TOKENS },
+  vllm: { baseURL: 'http://127.0.0.1:8000/v1', schema: 'basic', maxTokens: LOCAL_MAX_TOKENS },
+  lmstudio: { baseURL: 'http://127.0.0.1:1234/v1', schema: 'basic', maxTokens: LOCAL_MAX_TOKENS },
+  llamacpp: { baseURL: 'http://127.0.0.1:8080/v1', schema: 'basic', maxTokens: LOCAL_MAX_TOKENS },
 };
 
 export const DEFAULT_CLAUDE_MODEL = 'claude-haiku-5-5';
@@ -92,6 +108,21 @@ function openAiOptions(
     schema: oneOf(env['EAB_BENCH_SCHEMA'] ?? preset?.schema ?? 'full', ['full', 'basic'], 'EAB_BENCH_SCHEMA'),
     toolMode: oneOf(env['EAB_BENCH_TOOL_MODE'] ?? 'native', ['native', 'prompted'], 'EAB_BENCH_TOOL_MODE'),
     provider: presetName ?? 'openai-compatible',
+    ...maxTokensOf(env['EAB_BENCH_MAX_TOKENS'], preset),
+  };
+}
+
+function maxTokensOf(
+  value: string | undefined,
+  preset: Preset | undefined,
+): Pick<OpenAiCompatibleOptions, 'maxTokens' | 'maxTokensField'> {
+  const maxTokens = value === undefined || value === '' ? preset?.maxTokens : Number(value);
+  if (maxTokens !== undefined && !(Number.isInteger(maxTokens) && maxTokens > 0)) {
+    throw new Error(`EAB_BENCH_MAX_TOKENS must be a positive whole number, not "${value ?? ''}"`);
+  }
+  return {
+    ...(maxTokens === undefined ? {} : { maxTokens }),
+    ...(preset?.maxTokensField === undefined ? {} : { maxTokensField: preset.maxTokensField }),
   };
 }
 

@@ -104,6 +104,21 @@ describe('OpenAI-compatible client', () => {
     ]);
     const [tool] = request?.body['tools'] as { function: { parameters: Record<string, unknown> } }[];
     expect(tool?.function.parameters).not.toHaveProperty('$schema');
+    expect(request?.body['max_tokens']).toBe(8192);
+  });
+
+  it('caps output in the field the provider takes, and passes the abort signal to fetch', async () => {
+    const { fetch, requests } = server(choice({ content: 'ok' }));
+    const signal = new AbortController().signal;
+    await client(fetch, { maxTokens: 512, maxTokensField: 'max_completion_tokens' }).next(
+      'system',
+      goal,
+      TOOLS,
+      signal,
+    );
+    expect(requests[0]?.body).toMatchObject({ max_completion_tokens: 512 });
+    expect(requests[0]?.body).not.toHaveProperty('max_tokens');
+    expect(vi.mocked(fetch).mock.calls[0]?.[1]).toMatchObject({ signal });
   });
 
   it('sends earlier calls and results back in the protocol', async () => {
@@ -361,6 +376,7 @@ describe('model from the environment', () => {
       schema: 'basic',
       toolMode: 'native',
       provider: 'ollama',
+      maxTokens: 1024,
     });
     const openai = modelFromEnv(
       {
@@ -371,7 +387,13 @@ describe('model from the environment', () => {
       },
       build,
     ) as unknown as OpenAiCompatibleOptions;
-    expect(openai).toMatchObject({ apiKey: 'k', toolMode: 'prompted', schema: 'full' });
+    expect(openai).toMatchObject({
+      apiKey: 'k',
+      toolMode: 'prompted',
+      schema: 'full',
+      maxTokensField: 'max_completion_tokens',
+    });
+    expect(openai).not.toHaveProperty('maxTokens');
   });
 
   it('lets explicit settings override a preset, and works with no preset at all', () => {
@@ -387,6 +409,9 @@ describe('model from the environment', () => {
         build,
       ),
     ).toMatchObject({ baseURL: 'http://gpu-box:9000/v1', schema: 'basic', headers: { 'x-team': 'qa' } });
+    expect(
+      modelFromEnv({ EAB_BENCH_PRESET: 'ollama', EAB_BENCH_MODEL: 'm', EAB_BENCH_MAX_TOKENS: '2048' }, build),
+    ).toMatchObject({ maxTokens: 2048 });
   });
 
   it('fails clearly on a missing model, URL or key, or an unknown setting', () => {
@@ -398,6 +423,9 @@ describe('model from the environment', () => {
       modelFromEnv({ EAB_BENCH_PRESET: 'azure', EAB_BENCH_MODEL: 'm', AZURE_OPENAI_API_KEY: 'k' }, build),
     ).toThrow('EAB_BENCH_BASE_URL');
     expect(() => modelFromEnv({ EAB_BENCH_PRESET: 'nope' }, build)).toThrow('unknown EAB_BENCH_PRESET');
+    expect(() =>
+      modelFromEnv({ EAB_BENCH_PRESET: 'ollama', EAB_BENCH_MODEL: 'm', EAB_BENCH_MAX_TOKENS: '1.5' }, build),
+    ).toThrow('EAB_BENCH_MAX_TOKENS');
     expect(() => modelFromEnv({ EAB_BENCH_PROVIDER: 'x' }, build)).toThrow('unknown EAB_BENCH_PROVIDER');
     expect(() =>
       modelFromEnv({ EAB_BENCH_PRESET: 'ollama', EAB_BENCH_MODEL: 'm', EAB_BENCH_TOOL_MODE: 'json' }, build),
@@ -459,7 +487,7 @@ describe('agent loop', () => {
         return Promise.resolve(replies[0]!);
       },
     };
-    const result = await agentLoop(model, agent, 'goal', 2);
+    const result = await agentLoop(model, agent, 'goal', { maxTurns: 2 });
     expect(agent.calls).toEqual([]);
     expect(result).toMatchObject({
       turns: 2,
@@ -472,5 +500,39 @@ describe('agent loop', () => {
       role: 'tools',
       results: [{ id: 'c1', name: 'act', text: 'Error: bad JSON', isError: true }],
     });
+  });
+
+  it('stops with "time" when the signal aborts, cancelling the request in flight', async () => {
+    const agent = tools();
+    const timer = new AbortController();
+    let calls = 0;
+    const model: ModelClient = {
+      describe: { provider: 'test', model: 'm', host: 'h', toolMode: 'native', schema: 'full' },
+      next: (_system, _turns, _tools, signal) => {
+        calls++;
+        if (calls === 1) {
+          return Promise.resolve({ text: '', calls: [{ id: 'c1', name: 'act', input: {} }], stop: 'tools' });
+        }
+        return new Promise<Reply>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => {
+            reject(new Error('aborted'));
+          });
+          timer.abort();
+        });
+      },
+    };
+    const result = await agentLoop(model, agent, 'goal', { signal: timer.signal });
+    expect(result).toMatchObject({ turns: 2, toolCalls: 1, stop: 'time' });
+    expect(agent.calls).toEqual(['act {}']);
+  });
+
+  it('still throws a model error that is not the time limit', async () => {
+    const model: ModelClient = {
+      describe: { provider: 'test', model: 'm', host: 'h', toolMode: 'native', schema: 'full' },
+      next: () => Promise.reject(new Error('HTTP 401')),
+    };
+    await expect(agentLoop(model, tools(), 'goal', { signal: new AbortController().signal })).rejects.toThrow(
+      'HTTP 401',
+    );
   });
 });
