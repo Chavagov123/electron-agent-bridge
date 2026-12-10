@@ -7,6 +7,7 @@
 //   EAB_BENCH_LLM=1 EAB_BENCH_PRESET=ollama EAB_BENCH_MODEL=qwen2.5:3b pnpm bench llm   # local, free
 //   EAB_BENCH_LLM=1 EAB_BENCH_PRESET=openai EAB_BENCH_MODEL=<model> pnpm bench llm      # OPENAI_API_KEY
 //   EAB_BENCH_LLM_REPS=1 EAB_BENCH_TASKS=form EAB_BENCH_DRIVERS=bridge  (narrow a run)
+//   EAB_BENCH_LLM_TIME_LIMIT_S=600 (per attempt; default 300)  EAB_BENCH_MAX_TOKENS=2048 (output cap per reply)
 //
 // Results: e2e/bench/results/llm-<provider>-<model>-<time>.{json,md}. Cloud models are billed.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -20,7 +21,7 @@ import { bridgeDriver } from './drivers/bridge.js';
 import { cdpDriver } from './drivers/cdp.js';
 import { playwrightDriver } from './drivers/playwright.js';
 import { modelFromEnv } from './llm/config.js';
-import { attempt, type Run } from './llm/loop.js';
+import { attempt, type Run, TIME_LIMIT_MS } from './llm/loop.js';
 import type { ModelClient } from './llm/model.js';
 import { loadPack } from './pack.js';
 import { TASKS } from './tasks.js';
@@ -28,6 +29,9 @@ import type { Driver } from './types.js';
 
 const enabled = process.env['EAB_BENCH_LLM'] === '1';
 const reps = Number(process.env['EAB_BENCH_LLM_REPS'] ?? '3');
+// Per attempt; a run that hits it is recorded as failed with stop "time", not lost to a test timeout.
+const timeLimitMs = Number(process.env['EAB_BENCH_LLM_TIME_LIMIT_S'] ?? TIME_LIMIT_MS / 1000) * 1000;
+if (!(timeLimitMs > 0)) throw new Error('EAB_BENCH_LLM_TIME_LIMIT_S must be a positive number of seconds');
 const here = fileURLToPath(new URL('.', import.meta.url));
 const scratch = join(here, '..', '..', '.eab-bench');
 const pick = (name: string): string[] | undefined =>
@@ -101,9 +105,11 @@ describe.skipIf(!enabled)('LLM agent tasks', () => {
   const model = enabled ? modelFromEnv(process.env) : undefined;
   for (const task of tasks) {
     for (const driver of drivers) {
-      it(`${task.id} / ${driver.name}`, { timeout: 300_000 * reps }, async () => {
+      // The limit plus time to launch and close the app, per run.
+      it(`${task.id} / ${driver.name}`, { timeout: (timeLimitMs + 120_000) * reps }, async () => {
         if (!model) return;
-        for (let rep = 0; rep < reps; rep++) runs.push(await attempt(model, driver, task, { scratch }));
+        for (let rep = 0; rep < reps; rep++)
+          runs.push(await attempt(model, driver, task, { scratch, timeLimitMs }));
       });
     }
   }

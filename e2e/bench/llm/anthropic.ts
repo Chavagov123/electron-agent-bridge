@@ -5,7 +5,12 @@ import type { ModelClient, Reply, Stop, Turn } from './model.js';
 
 /** The part of the SDK client used here (a fake in tests). */
 export interface MessagesApi {
-  messages: { create(params: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message> };
+  messages: {
+    create(
+      params: Anthropic.MessageCreateParamsNonStreaming,
+      options?: { signal?: AbortSignal },
+    ): Promise<Anthropic.Message>;
+  };
 }
 
 const MAX_TOKENS = 16_000;
@@ -13,18 +18,21 @@ const MAX_TOKENS = 16_000;
 export function anthropicClient(model: string, api: MessagesApi = new Anthropic()): ModelClient {
   return {
     describe: { provider: 'anthropic', model, host: 'api.anthropic.com', toolMode: 'native', schema: 'full' },
-    async next(system, turns, tools): Promise<Reply> {
-      const response = await api.messages.create({
-        model,
-        max_tokens: MAX_TOKENS,
-        system,
-        tools: tools.map((tool) => ({
-          name: tool.name,
-          description: tool.description,
-          input_schema: tool.input_schema as Anthropic.Tool.InputSchema,
-        })),
-        messages: turns.map(toMessage),
-      });
+    async next(system, turns, tools, signal): Promise<Reply> {
+      const response = await api.messages.create(
+        {
+          model,
+          max_tokens: MAX_TOKENS,
+          system,
+          tools: tools.map((tool) => ({
+            name: tool.name,
+            description: tool.description,
+            input_schema: tool.input_schema as Anthropic.Tool.InputSchema,
+          })),
+          messages: turns.map(toMessage),
+        },
+        signal === undefined ? undefined : { signal },
+      );
       const text = response.content
         .filter((block): block is Anthropic.TextBlock => block.type === 'text')
         .map((block) => block.text)

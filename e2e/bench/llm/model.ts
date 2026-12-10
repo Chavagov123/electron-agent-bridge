@@ -59,5 +59,11 @@ export interface ModelClient {
     readonly toolMode: 'native' | 'prompted';
     readonly schema: 'full' | 'basic';
   };
-  next(system: string, turns: readonly Turn[], tools: readonly ToolSpec[]): Promise<Reply>;
+  /** `signal` aborts the request when the attempt's time limit runs out. */
+  next(
+    system: string,
+    turns: readonly Turn[],
+    tools: readonly ToolSpec[],
+    signal?: AbortSignal,
+  ): Promise<Reply>;
 }
