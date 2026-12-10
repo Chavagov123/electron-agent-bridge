@@ -108,7 +108,7 @@ describe('OpenAI-compatible client', () => {
   });
 
   it('caps output in the field the provider takes, and passes the abort signal to fetch', async () => {
-    const { fetch, requests } = server(choice({ content: 'ok' }));
+    const { fetch, requests } = server(choice({ content: 'ok' }), choice({ content: 'ok' }));
     const signal = new AbortController().signal;
     await client(fetch, { maxTokens: 512, maxTokensField: 'max_completion_tokens' }).next(
       'system',
@@ -118,6 +118,8 @@ describe('OpenAI-compatible client', () => {
     );
     expect(requests[0]?.body).toMatchObject({ max_completion_tokens: 512 });
     expect(requests[0]?.body).not.toHaveProperty('max_tokens');
+    await client(fetch, { body: { reasoning_effort: 'none' } }).next('system', goal, TOOLS);
+    expect(requests[1]?.body).toMatchObject({ reasoning_effort: 'none', model: 'qwen2.5:3b' });
     expect(vi.mocked(fetch).mock.calls[0]?.[1]).toMatchObject({ signal });
   });
 
@@ -412,6 +414,12 @@ describe('model from the environment', () => {
     expect(
       modelFromEnv({ EAB_BENCH_PRESET: 'ollama', EAB_BENCH_MODEL: 'm', EAB_BENCH_MAX_TOKENS: '2048' }, build),
     ).toMatchObject({ maxTokens: 2048 });
+    expect(
+      modelFromEnv(
+        { EAB_BENCH_PRESET: 'ollama', EAB_BENCH_MODEL: 'm', EAB_BENCH_BODY: '{"reasoning_effort":"none"}' },
+        build,
+      ),
+    ).toMatchObject({ body: { reasoning_effort: 'none' } });
   });
 
   it('fails clearly on a missing model, URL or key, or an unknown setting', () => {
@@ -426,6 +434,12 @@ describe('model from the environment', () => {
     expect(() =>
       modelFromEnv({ EAB_BENCH_PRESET: 'ollama', EAB_BENCH_MODEL: 'm', EAB_BENCH_MAX_TOKENS: '1.5' }, build),
     ).toThrow('EAB_BENCH_MAX_TOKENS');
+    expect(() =>
+      modelFromEnv(
+        { EAB_BENCH_PRESET: 'ollama', EAB_BENCH_MODEL: 'm', EAB_BENCH_BODY: '{"tools":[]}' },
+        build,
+      ),
+    ).toThrow('cannot set "tools"');
     expect(() => modelFromEnv({ EAB_BENCH_PROVIDER: 'x' }, build)).toThrow('unknown EAB_BENCH_PROVIDER');
     expect(() =>
       modelFromEnv({ EAB_BENCH_PRESET: 'ollama', EAB_BENCH_MODEL: 'm', EAB_BENCH_TOOL_MODE: 'json' }, build),
