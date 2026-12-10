@@ -20,6 +20,8 @@ export interface OpenAiCompatibleOptions {
   readonly maxTokens?: number;
   /** OpenAI and Azure take `max_completion_tokens`; other servers take `max_tokens` (the default). */
   readonly maxTokensField?: 'max_tokens' | 'max_completion_tokens';
+  /** Extra request fields, e.g. `{"reasoning_effort":"none"}` or `{"temperature":0}`. */
+  readonly body?: Readonly<Record<string, unknown>>;
   /** Name for results (the preset, or "openai-compatible"). */
   readonly provider?: string;
   /** Retries on 408, 429 and 5xx, with backoff. */
@@ -84,6 +86,7 @@ export function openAiCompatibleClient(options: OpenAiCompatibleOptions): ModelC
         ...(prompted || tools.length === 0
           ? {}
           : { tools: tools.map((tool) => wireTool(tool, options.schema)) }),
+        ...options.body,
       };
       return readReply(await post(JSON.stringify(body), signal), prompted, () => `call_${nextId++}`);
     },

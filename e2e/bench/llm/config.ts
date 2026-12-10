@@ -105,6 +105,7 @@ function openAiOptions(
     ...(apiKey === undefined ? {} : { apiKey }),
     ...(preset?.authHeader === undefined ? {} : { authHeader: preset.authHeader }),
     headers: headersFrom(env['EAB_BENCH_HEADERS']),
+    body: bodyFrom(env['EAB_BENCH_BODY']),
     schema: oneOf(env['EAB_BENCH_SCHEMA'] ?? preset?.schema ?? 'full', ['full', 'basic'], 'EAB_BENCH_SCHEMA'),
     toolMode: oneOf(env['EAB_BENCH_TOOL_MODE'] ?? 'native', ['native', 'prompted'], 'EAB_BENCH_TOOL_MODE'),
     provider: presetName ?? 'openai-compatible',
@@ -138,16 +139,28 @@ function oneOf<T extends string>(value: string, allowed: readonly T[], name: str
   return value as T;
 }
 
-function headersFrom(json: string | undefined): Record<string, string> {
+/** Extra request fields; the conversation and tools stay the benchmark's own. */
+function bodyFrom(json: string | undefined): Record<string, unknown> {
+  const body = jsonObject(json, 'EAB_BENCH_BODY must be a JSON object of request fields');
+  for (const reserved of ['model', 'messages', 'tools']) {
+    if (reserved in body) throw new Error(`EAB_BENCH_BODY cannot set "${reserved}"`);
+  }
+  return body;
+}
+
+function jsonObject(json: string | undefined, message: string): Record<string, unknown> {
   if (json === undefined || json === '') return {};
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
   } catch {
-    throw new Error('EAB_BENCH_HEADERS must be a JSON object of header names to values');
+    throw new Error(message);
   }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('EAB_BENCH_HEADERS must be a JSON object of header names to values');
-  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(message);
+  return parsed as Record<string, unknown>;
+}
+
+function headersFrom(json: string | undefined): Record<string, string> {
+  const parsed = jsonObject(json, 'EAB_BENCH_HEADERS must be a JSON object of header names to values');
   return Object.fromEntries(Object.entries(parsed).map(([name, value]) => [name, String(value)]));
 }
