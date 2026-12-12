@@ -46,7 +46,12 @@ export type Expectation = z.infer<typeof ExpectationSchema>;
 
 /** Step kinds by their key; a step has exactly one of these keys (plus the common fields). */
 export const STEPS = {
-  act: z.strictObject({ ...Common, act: z.union([ActionSchema, z.array(ActionSchema).min(1).max(50)]) }),
+  act: z.strictObject({
+    ...Common,
+    act: z.union([ActionSchema, z.array(ActionSchema).min(1).max(50)]),
+    /** Popups to click away if they block an action (as `act`'s `dismiss`); left alone otherwise. */
+    dismiss: z.array(LocatorSchema).min(1).max(5).optional(),
+  }),
   wait: z.strictObject({ ...Common, wait: WaitConditionSchema }),
   expect: z.strictObject({ ...Common, expect: ExpectationSchema }),
   stub: z.strictObject({

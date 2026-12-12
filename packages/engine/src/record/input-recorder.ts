@@ -153,7 +153,8 @@ export class InputRecorder {
 
   /**
    * Add the actions an agent ran, with each element's ref replaced by its most stable locator (asked
-   * of the page, which still knows the element). Steps that failed are left out.
+   * of the page, which still knows the element), and the popups `dismiss` clicked away before each.
+   * Steps that failed are left out.
    */
   async noteAgentRun(
     targetId: string,
@@ -168,11 +169,17 @@ export class InputRecorder {
       const locators = await Promise.all(
         (result.resolved ?? []).map((element) => stableLocator(client, element)),
       );
+      // What `dismiss` clicked away is usually gone by now: its role and name stand in for it.
+      const dismissed = await Promise.all(
+        (result.dismissed ?? []).map((element) => stableLocator(client, element)),
+      );
+      const dismiss = [...new Map(dismissed.map((locator) => [JSON.stringify(locator), locator])).values()];
       this.#push({
         ts: this.#deps.clock.now(),
         target: targetId,
         source: 'agent',
         action: withLocators(action, locators),
+        ...(dismiss.length > 0 ? { dismiss } : {}),
       });
     }
   }

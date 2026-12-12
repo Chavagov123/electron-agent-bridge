@@ -120,7 +120,11 @@ describe('runFlow', () => {
     const result = await runFlow(
       flow(
         [
-          { act: [{ type: 'click', locator: { role: 'button', name: 'Save' } }], timeoutMs: 50 },
+          {
+            act: [{ type: 'click', locator: { role: 'button', name: 'Save' } }],
+            timeoutMs: 50,
+            dismiss: [{ role: 'button', name: 'Later' }],
+          },
           { expect: { element: { role: 'status' }, state: 'visible' } },
           { expect: { state: { store: 'cart', path: 'count', equals: 1 } } },
           { stub: { method: 'showOpenDialog', response: { filePaths: ['/a'] } } },
@@ -146,7 +150,12 @@ describe('runFlow', () => {
     expect(calls[0]?.[0]).toBe('logs.query');
     expect(calls[1]).toEqual([
       'action.run',
-      expect.objectContaining({ target: 'main', timeoutMs: 50, delta: false }),
+      expect.objectContaining({
+        target: 'main',
+        timeoutMs: 50,
+        delta: false,
+        dismiss: [{ role: 'button', name: 'Later' }],
+      }),
     ]);
     expect(calls[2]).toEqual([
       'wait.for',

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ActionEngine } from '../action/action-engine.js';
 import { AgentPool } from '../page/agent-pool.js';
+import { PageAgentClient } from '../page/page-agent-client.js';
 import { agentWith, bundle, targetInfo } from '../testing/action-fixtures.js';
 import { FakeAgentPage } from '../testing/fake-agent-page.js';
 import { FakeClock } from '../testing/fake-clock.js';
@@ -168,6 +169,30 @@ describe('InputRecorder', () => {
     ]);
     binding(page, click('Mine'));
     expect(recorder.query().items.at(-1)?.source).toBe('user');
+  });
+
+  it('records the popups an agent’s dismiss clicked away with the step they unblocked, each once', async () => {
+    const { page, recorder } = setup();
+    await recorder.start();
+    const later = { ref: 'e9', role: 'button', name: 'Later' };
+    await recorder.noteAgentRun(
+      'wc1',
+      new PageAgentClient(page, bundle),
+      [{ type: 'click', locator: { ref: 'e7' } }],
+      [
+        {
+          ok: true,
+          resolved: [{ ref: 'e7', role: 'button', name: 'Save' }],
+          dismissed: [later, later],
+        } as unknown as Parameters<InputRecorder['noteAgentRun']>[3][number],
+      ],
+    );
+    expect(recorder.query().items.map(({ action, dismiss }) => ({ action, dismiss }))).toEqual([
+      {
+        action: { type: 'click', locator: { role: 'button', name: 'stable-e7', exact: true } },
+        dismiss: [{ role: 'button', name: 'stable-e9', exact: true }],
+      },
+    ]);
   });
 
   it('falls back to role and name, or text for a generic clickable, when the page cannot say', async () => {

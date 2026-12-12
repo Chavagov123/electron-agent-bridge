@@ -185,9 +185,14 @@ describe('blockingOverlay', () => {
     expect(value(await agent.blockingOverlay({ css: '#missing' }, later))).toBeNull();
   });
 
-  it('returns a dismiss button in an open modal, which hides the page behind it', async () => {
-    popupPage('role="dialog" aria-modal="true"', false);
-    expect(value(await agent.blockingOverlay({ css: '#save' }, later))).toMatchObject({ name: 'Later' });
+  it('returns a dismiss button in an open modal when the element the agent saw is behind it', async () => {
+    popupPage('', false);
+    // The agent saw Save before the modal opened (a modal hides the page from snapshots).
+    const ref = refOf('Save');
+    const popup = document.getElementById('popup')!;
+    popup.setAttribute('role', 'dialog');
+    popup.setAttribute('aria-modal', 'true');
+    expect(value(await agent.blockingOverlay({ ref }, later))).toMatchObject({ name: 'Later' });
   });
 
   it('leaves alone the modal the element is in, or may yet render in', async () => {
@@ -195,6 +200,27 @@ describe('blockingOverlay', () => {
     document.getElementById('popup')!.insertAdjacentHTML('beforeend', '<input id="inside">');
     expect(value(await agent.blockingOverlay({ css: '#inside' }, later))).toBeNull();
     expect(value(await agent.blockingOverlay({ css: '#missing' }, later))).toBeNull();
+  });
+
+  it('dismisses a modal over an element found by name only once the modal has settled', async () => {
+    let now = 1_000;
+    vi.spyOn(window.performance, 'now').mockImplementation(() => now);
+    popupPage('role="dialog" aria-modal="true"', false);
+    const popup = document.getElementById('popup')!;
+    // A Save behind the modal matches too, but the modal's own Save may still be loading.
+    expect(value(await agent.blockingOverlay({ css: '#save' }, later))).toBeNull();
+    now += 600;
+    popup.insertAdjacentHTML('beforeend', '<span>loading…</span>');
+    await Promise.resolve();
+    now += 600;
+    expect(value(await agent.blockingOverlay({ css: '#save' }, later))).toBeNull();
+    popup.setAttribute('aria-busy', 'true');
+    now += 2_000;
+    expect(value(await agent.blockingOverlay({ css: '#save' }, later))).toBeNull();
+    popup.removeAttribute('aria-busy');
+    await Promise.resolve();
+    now += 1_000;
+    expect(value(await agent.blockingOverlay({ css: '#save' }, later))).toMatchObject({ name: 'Later' });
   });
 
   it('takes the first match that blocks the element when the dismiss locator matches several', async () => {

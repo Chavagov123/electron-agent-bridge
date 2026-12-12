@@ -88,6 +88,7 @@ function stepLines(step: FlowStep, on: string, warn: (message: string) => string
   const timeout = step.timeoutMs === undefined ? '' : `timeout: ${step.timeoutMs}`;
   if (step.continueOnError === true) warn('continueOnError: a failing step still fails the test');
   if ('act' in step) {
+    if (step.dismiss !== undefined) warn('dismiss: popups are not clicked away; close them in the test');
     const actions = Array.isArray(step.act) ? step.act : [step.act];
     return actions.flatMap((action) => actionLines(action, { on, timeout, warn }));
   }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ActionSchema } from '../../model/action.js';
+import { LocatorSchema } from '../../model/locator.js';
 import { PageParamsShape, pageDataSchema } from '../../model/records.js';
 import type { MethodDef } from '../method-def.js';
 
@@ -19,6 +20,11 @@ export const RecordedEventSchema = z.object({
   url: z.string().optional(),
   /** A password field: its value was not recorded (a flow should take it from the environment). */
   secret: z.boolean().optional(),
+  /**
+   * Popups the agent's `dismiss` clicked away before this action could run (protocol 1.2), as stable
+   * locators: a flow passes them as the step's `dismiss`, so they are clicked away again only if shown.
+   */
+  dismiss: z.array(LocatorSchema).max(5).optional(),
 });
 export type RecordedEvent = z.infer<typeof RecordedEventSchema>;
 

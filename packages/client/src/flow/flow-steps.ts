@@ -40,7 +40,13 @@ const HANDLERS: { [K in StepKindKey]: Handler<K> } = {
     const actions = Array.isArray(step.act) ? step.act : [step.act];
     const { data } = await context.client.call(
       'action.run',
-      { ...targetOf(context), actions, timeoutMs: context.timeoutMs, delta: false },
+      {
+        ...targetOf(context),
+        actions,
+        timeoutMs: context.timeoutMs,
+        delta: false,
+        ...(step.dismiss === undefined ? {} : { dismiss: step.dismiss }),
+      },
       // The timeout applies to each action (plus up to 500 ms settling each).
       { timeoutMs: actions.length * (context.timeoutMs + 500) + RPC_MARGIN_MS },
     );

@@ -83,6 +83,24 @@ describe('flowFromRecording', () => {
     });
   });
 
+  it('keeps the popups an agent clicked away as the step’s dismiss, across collapsed typing', () => {
+    const later = { role: 'button', name: 'Later', exact: true };
+    const close = { role: 'button', name: 'Close', exact: true };
+    const { flow } = flowFromRecording(
+      [
+        event(1, { type: 'fill', locator: email, value: 'a' }, { source: 'agent', dismiss: [later] }),
+        event(2, { type: 'fill', locator: email, value: 'ab' }, { source: 'agent', dismiss: [later, close] }),
+        event(3, { type: 'click', locator: save }, { source: 'agent' }),
+      ],
+      { name: 'Dismissed' },
+    );
+    expect(flow.steps).toEqual([
+      { act: { type: 'fill', locator: email, value: 'ab' }, dismiss: [later, close] },
+      { act: { type: 'click', locator: save } },
+    ]);
+    expect(parseFlow(stringifyFlow(flow))).toEqual(flow);
+  });
+
   it('still writes a valid flow for an empty recording', () => {
     const { flow, notes } = flowFromRecording([], { name: 'Empty', app: { connect: {} } });
     expect(notes).toEqual(['nothing was recorded']);

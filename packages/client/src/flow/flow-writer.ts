@@ -39,6 +39,7 @@ export interface RecordedFlow {
  * most actions happened in becomes the flow's target; others get their own. Typing collapses into the
  * field's last value, a click followed by its double click into one double click, and password fields
  * read their value from an environment variable (`${env.FLOW_SECRET_1}`…) instead of the recording.
+ * Popups an agent's `dismiss` clicked away become the step's `dismiss`, clicked again only if shown.
  */
 export function flowFromRecording(
   events: readonly RecordedEvent[],
@@ -47,7 +48,7 @@ export function flowFromRecording(
   const notes: string[] = [];
   const secrets: string[] = [];
   const target = mostCommon(events.map((event) => event.target));
-  const steps: { target: string; action: Action }[] = [];
+  const steps: RecordedStep[] = [];
   for (const event of events) {
     let action = event.action;
     if (event.secret === true && action.type === 'fill') {
@@ -55,18 +56,14 @@ export function flowFromRecording(
       secrets.push(variable);
       action = { ...action, value: `\${env.${variable}}` };
     }
-    const previous = steps.at(-1);
-    if (previous?.target === event.target && replaces(previous.action, action)) {
-      previous.action = action;
-      continue;
-    }
-    steps.push({ target: event.target, action });
+    addStep(steps, event.target, action, event.dismiss);
   }
   if (steps.length > MAX_STEPS) notes.push(`kept the first ${MAX_STEPS} of ${steps.length} steps`);
   if (steps.length === 0) notes.push('nothing was recorded');
   const flowSteps: FlowStep[] = steps.slice(0, MAX_STEPS).map((step) => ({
     ...(step.target === target ? {} : { target: step.target }),
     act: step.action,
+    ...(step.dismiss === undefined ? {} : { dismiss: step.dismiss }),
   }));
   const flow: Flow = {
     name: options.name,
@@ -77,6 +74,35 @@ export function flowFromRecording(
     steps: flowSteps.length > 0 ? flowSteps : [{ name: 'nothing was recorded', reset: true }],
   };
   return { flow, secrets, notes };
+}
+
+interface RecordedStep {
+  readonly target: string;
+  action: Action;
+  dismiss?: Locator[];
+}
+
+/** Add the action, or let it replace the previous step's when it makes that one redundant. */
+function addStep(
+  steps: RecordedStep[],
+  target: string,
+  action: Action,
+  recordedDismiss: readonly Locator[] | undefined,
+): void {
+  const dismiss = recordedDismiss === undefined ? undefined : [...recordedDismiss];
+  const previous = steps.at(-1);
+  if (previous?.target === target && replaces(previous.action, action)) {
+    previous.action = action;
+    if (dismiss !== undefined) previous.dismiss = merged(previous.dismiss, dismiss);
+    return;
+  }
+  steps.push({ target, action, ...(dismiss === undefined ? {} : { dismiss }) });
+}
+
+/** Both steps' popups, each once, up to what a step may take. */
+function merged(previous: readonly Locator[] | undefined, next: readonly Locator[]): Locator[] {
+  const all = new Map([...(previous ?? []), ...next].map((locator) => [JSON.stringify(locator), locator]));
+  return [...all.values()].slice(0, 5);
 }
 
 /** `next` makes `previous` redundant: a field's later value, or the double click a click began. */
