@@ -1,10 +1,14 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describeTools } from '@electron-agent-bridge/mcp';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AgentTools } from '../types.js';
+import type { AgentTools, Driver, Task } from '../types.js';
 import { anthropicClient, type MessagesApi } from './anthropic.js';
 import { modelFromEnv, PRESETS } from './config.js';
-import { agentLoop } from './loop.js';
+import { agentLoop, attempt } from './loop.js';
 import type { ModelClient, Reply, ToolSpec, Turn } from './model.js';
 import { openAiCompatibleClient, type OpenAiCompatibleOptions } from './openai-compatible.js';
 import { parsePrompted } from './prompted.js';
@@ -585,6 +589,35 @@ describe('agent loop', () => {
       error: 'HTTP 400: context length',
     });
     expect(seen.map((turn) => turn.role)).toEqual(['user', 'assistant', 'tools']);
+  });
+
+  it('counts a run cut short by an error as failed, even when the app ended up right', async () => {
+    const replies: Reply[] = [{ text: '', calls: [{ id: 'c1', name: 'act', input: {} }], stop: 'tools' }];
+    const model: ModelClient = {
+      describe: { provider: 'test', model: 'm', host: 'h', toolMode: 'native', schema: 'full' },
+      next: () => {
+        const reply = replies.shift();
+        return reply ? Promise.resolve(reply) : Promise.reject(new Error('HTTP 429'));
+      },
+    };
+    const driver: Driver = {
+      name: 'bridge',
+      open: () =>
+        Promise.resolve({
+          probe: {} as never,
+          agent: tools(),
+          run: () => Promise.resolve(undefined),
+          dispose: () => Promise.resolve(),
+        }),
+    };
+    const task: Task = { id: 't', app: 'app-basic', goal: 'g', verify: () => Promise.resolve(true) };
+    const scratch = mkdtempSync(join(tmpdir(), 'eab-loop-'));
+    try {
+      const run = await attempt(model, driver, task, { scratch });
+      expect(run).toMatchObject({ ok: false, stop: 'error', error: 'HTTP 429', turns: 2 });
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 
   it('reports unknown cached tokens when any reply leaves them out, and hands over the transcript', async () => {

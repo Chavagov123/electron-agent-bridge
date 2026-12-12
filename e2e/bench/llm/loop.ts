@@ -201,7 +201,8 @@ export async function attempt(
       return {
         driver: driver.name,
         task: task.id,
-        ok: answered && verified,
+        // A run cut short by an error is a failure even if the app ended up right.
+        ok: loop.stop !== 'error' && answered && verified,
         ms: performance.now() - started,
         ...loop,
       };
