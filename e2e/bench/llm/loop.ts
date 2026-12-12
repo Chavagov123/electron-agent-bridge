@@ -39,6 +39,8 @@ export interface LoopResult {
   readonly cachedTokens: number | undefined;
   readonly stop: string;
   readonly answer: string;
+  /** Why the run ended early (`stop: 'error'`): a model request or tool call that failed. */
+  readonly error?: string;
 }
 
 export interface Run extends LoopResult {
@@ -46,7 +48,6 @@ export interface Run extends LoopResult {
   readonly task: string;
   readonly ok: boolean;
   readonly ms: number;
-  readonly error?: string;
 }
 
 export async function agentLoop(
@@ -60,33 +61,40 @@ export async function agentLoop(
   const usage: Usage = { input: 0, output: 0, cached: 0 };
   let stop = 'max_turns';
   let answer = '';
-  while (count < maxTurns) {
-    if (signal?.aborted) {
-      stop = 'time';
-      break;
+  let error: string | undefined;
+  try {
+    while (count < maxTurns) {
+      if (signal?.aborted) {
+        stop = 'time';
+        break;
+      }
+      count++;
+      const reply = await ask(model, turns, agent, signal);
+      if (reply === undefined) {
+        stop = 'time';
+        break;
+      }
+      add(usage, reply.usage);
+      turns.push({
+        role: 'assistant',
+        text: reply.text,
+        calls: reply.calls,
+        ...(reply.raw === undefined ? {} : { raw: reply.raw }),
+      });
+      answer = reply.text;
+      if (reply.stop !== 'tools' || reply.calls.length === 0) {
+        stop = reply.stop;
+        break;
+      }
+      const results = await run(agent, reply.calls);
+      toolCalls += results.length;
+      invalidCalls += reply.calls.filter((call) => call.invalid !== undefined).length;
+      turns.push({ role: 'tools', results });
     }
-    count++;
-    const reply = await ask(model, turns, agent, signal);
-    if (reply === undefined) {
-      stop = 'time';
-      break;
-    }
-    add(usage, reply.usage);
-    turns.push({
-      role: 'assistant',
-      text: reply.text,
-      calls: reply.calls,
-      ...(reply.raw === undefined ? {} : { raw: reply.raw }),
-    });
-    answer = reply.text;
-    if (reply.stop !== 'tools' || reply.calls.length === 0) {
-      stop = reply.stop;
-      break;
-    }
-    const results = await run(agent, reply.calls);
-    toolCalls += results.length;
-    invalidCalls += reply.calls.filter((call) => call.invalid !== undefined).length;
-    turns.push({ role: 'tools', results });
+  } catch (failure) {
+    // Keep what the run did so far (a context overflow at turn 12 is not a free run).
+    stop = 'error';
+    error = firstLine(failure);
   }
   transcript?.(turns);
   return {
@@ -98,7 +106,12 @@ export async function agentLoop(
     cachedTokens: usage.cached,
     stop,
     answer,
+    ...(error === undefined ? {} : { error }),
   };
+}
+
+function firstLine(error: unknown): string {
+  return error instanceof Error ? (error.message.split('\n')[0] ?? '') : String(error);
 }
 
 interface Usage {
@@ -209,7 +222,7 @@ export async function attempt(
       ms: performance.now() - started,
       stop: 'error',
       answer: '',
-      error: error instanceof Error ? (error.message.split('\n')[0] ?? '') : String(error),
+      error: firstLine(error),
     };
   } finally {
     rmSync(userDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });

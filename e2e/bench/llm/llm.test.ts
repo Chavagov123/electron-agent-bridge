@@ -554,14 +554,37 @@ describe('agent loop', () => {
     expect(agent.calls).toEqual(['act {}']);
   });
 
-  it('still throws a model error that is not the time limit', async () => {
+  it('ends with "error" on a model error that is not the time limit, keeping what the run did', async () => {
+    const replies: Reply[] = [
+      {
+        text: '',
+        calls: [{ id: 'c1', name: 'act', input: {} }],
+        stop: 'tools',
+        usage: { input: 5, output: 1, cached: 0 },
+      },
+    ];
     const model: ModelClient = {
       describe: { provider: 'test', model: 'm', host: 'h', toolMode: 'native', schema: 'full' },
-      next: () => Promise.reject(new Error('HTTP 401')),
+      next: () => {
+        const reply = replies.shift();
+        return reply ? Promise.resolve(reply) : Promise.reject(new Error('HTTP 400: context length\nmore'));
+      },
     };
-    await expect(agentLoop(model, tools(), 'goal', { signal: new AbortController().signal })).rejects.toThrow(
-      'HTTP 401',
-    );
+    let seen: readonly Turn[] = [];
+    const result = await agentLoop(model, tools(), 'goal', {
+      signal: new AbortController().signal,
+      transcript: (turns) => {
+        seen = turns;
+      },
+    });
+    expect(result).toMatchObject({
+      turns: 2,
+      toolCalls: 1,
+      inputTokens: 5,
+      stop: 'error',
+      error: 'HTTP 400: context length',
+    });
+    expect(seen.map((turn) => turn.role)).toEqual(['user', 'assistant', 'tools']);
   });
 
   it('reports unknown cached tokens when any reply leaves them out, and hands over the transcript', async () => {
