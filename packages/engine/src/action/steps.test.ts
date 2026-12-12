@@ -103,6 +103,9 @@ describe('steps', () => {
       ['-5', '5'],
       ['+15551234', '15551234'],
       ['a@b.c', 'ab.c'],
+      ['1.5', '11.5'],
+      ['5551234', '15551234'],
+      ['12', '12.5'],
     ] as const) {
       const page = new FakeAgentPage(
         base({}, { state: () => ({ value: held }), setValue: () => ({ value: held }) }),
@@ -114,6 +117,10 @@ describe('steps', () => {
       ['5551234', '(555) 123-4'],
       ['555-1234', '5551234'],
       ['1000', '1,000'],
+      ['5551234', '+1 555-1234'],
+      ['12.50', '$12.50'],
+      ['50', '50 %'],
+      ['ab12cd', 'AB12CD'],
     ] as const) {
       const page = new FakeAgentPage(base({}, { state: () => ({ value: held }) }));
       const { step: done } = await step(page, { type: 'fill', locator: { ref: 'e1' }, value: wanted });

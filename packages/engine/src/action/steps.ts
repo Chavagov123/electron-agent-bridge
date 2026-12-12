@@ -167,17 +167,28 @@ async function fill(locator: Locator, value: string, context: StepContext): Prom
 }
 
 /**
- * Whether two values are the same apart from formatting a mask adds or drops: spaces, brackets, a dash or
- * slash between two characters (555-1234, 12/34), a comma grouping thousands (1,000). Characters that
- * change the value (a decimal point, a minus or plus sign, an @) must match.
+ * Whether two values are the same apart from formatting a field adds or drops: case, spaces, brackets, a
+ * dash or slash between two characters (555-1234, 12/34), a comma grouping thousands (1,000), symbols
+ * around the value ($12.50, 50 %) and a country code in front (+1 555-1234). Characters that change the
+ * value (a decimal point, a minus or plus sign, an @, another digit) must match.
  */
 function sameCharacters(shown: string | undefined, wanted: string): boolean {
   const want = significant(wanted);
-  return want !== '' && significant(shown ?? '') === want;
+  if (want === '') return false;
+  const held = significant(shown ?? '');
+  const at = held.indexOf(want);
+  if (at === -1) return false;
+  return ADDED_BEFORE.test(held.slice(0, at)) && ADDED_AFTER.test(held.slice(at + want.length));
 }
+
+/** What a field may put before the value: symbols, or a country code. */
+const ADDED_BEFORE = /^(?:\+\d{1,3})?[^\p{L}\p{N}+\-.]*$/u;
+/** What a field may put after the value: symbols. */
+const ADDED_AFTER = /^[^\p{L}\p{N}+\-.]*$/u;
 
 function significant(text: string): string {
   return text
+    .toLocaleLowerCase()
     .replace(/[\s()[\]]/gu, '')
     .replace(/(?<=[\p{L}\p{N}])[-/](?=[\p{L}\p{N}])/gu, '')
     .replace(/(?<=\p{N}),(?=\p{N}{3}(?!\p{N}))/gu, '');
