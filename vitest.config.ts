@@ -46,7 +46,7 @@ export default defineConfig({
         ssr,
         test: {
           name: 'unit',
-          include: ['packages/*/src/**/*.test.ts'],
+          include: ['packages/*/src/**/*.test.ts', 'e2e/bench/*.test.ts', 'e2e/bench/llm/**/*.test.ts'],
           environment: 'node',
         },
       },
