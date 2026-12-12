@@ -149,26 +149,8 @@ describe('SessionManager', () => {
     expect(options).toHaveLength(1);
   });
 
-  it('joins as an observer for tools that only read, and takes control when a tool acts', async () => {
-    const { api, options, created } = fakeApi(['observer', 'controller']);
-    const sessions = new SessionManager({ ...api, listInstances: () => [oneApp(100)] });
-    const read = await sessions.current('observe');
-    expect(options).toEqual([{ pid: 100, role: 'observer' }]);
-    expect(await sessions.current('observe')).toBe(read);
-    const acted = await sessions.current();
-    expect(options).toEqual([{ pid: 100, role: 'observer' }, { pid: 100 }]);
-    expect(created[0]?.closed).toBe(true);
-    expect(await sessions.current()).toBe(acted);
-    expect(options).toHaveLength(2);
-  });
-
-  it('never upgrades an observer the agent asked for, and can be told not to join at all', async () => {
-    const { api, options } = fakeApi(['observer']);
-    const sessions = new SessionManager({ ...api, listInstances: () => [oneApp(100)] });
-    const observer = await sessions.connect({ pid: 100, role: 'observer' });
-    expect(await sessions.current()).toBe(observer);
-    expect(options).toHaveLength(1);
-
+  it('can be told not to join on its own', async () => {
+    const { api } = fakeApi();
     const off = new SessionManager({ ...api, listInstances: () => [oneApp(100)] }, { autoConnect: false });
     await expect(off.current()).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(off.joinsOnItsOwn()).toBe(false);

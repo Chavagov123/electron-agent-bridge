@@ -41,7 +41,7 @@ export const findTool = defineTool({
         hint: 'name narrows a role, e.g. role "button" with name "Save".',
       });
     }
-    const client = await sessions.current('observe');
+    const client = await sessions.current();
     const result = await client.call('dom.find', {
       locator: definedOf(locator),
       ...(target === undefined ? {} : { target }),

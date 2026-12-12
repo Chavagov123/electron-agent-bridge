@@ -35,9 +35,6 @@ export interface SessionManagerOptions {
   readonly autoConnect?: boolean;
 }
 
-/** What a tool needs from the connection it joins on its own: to read (observer) or to act (controller). */
-export type Need = 'observe' | 'control';
-
 /** App arguments that open a debugger or inject code: as powerful as `eval`, so gated like it. */
 const DEBUG_FLAG =
   /^--(?:inspect(?:-brk|-port|-publish-uid)?|remote-debugging-(?:port|pipe|address)|js-flags)(?:=|$)/;
@@ -61,8 +58,6 @@ export class SessionManager {
   #epoch = 0;
   /** Until the agent closes the session, a tool called before any connect joins the only running app. */
   #autoConnect: boolean;
-  /** The connection was made by a tool on its own, not by the agent: it may be upgraded to control. */
-  #autoJoined = false;
 
   constructor(api: ClientApi, options: SessionManagerOptions = {}) {
     this.#api = api;
@@ -81,18 +76,10 @@ export class SessionManager {
    * reconnecting after a drop) run one after another, and only the last connection is kept open.
    */
   connect(options: ConnectOptions): Promise<BridgeClient> {
-    return this.#join(options, false);
-  }
-
-  #join(options: ConnectOptions, auto: boolean): Promise<BridgeClient> {
     // Taken now: a close() before the queued work starts counts too.
     const epoch = this.#epoch;
     return this.#serialized(
-      async () => {
-        const client = await this.#replace(options, epoch);
-        this.#autoJoined = auto;
-        return client;
-      },
+      () => this.#replace(options, epoch),
       (client) => client,
     );
   }
@@ -123,7 +110,6 @@ export class SessionManager {
         }
         this.#launched = launched;
         this.#client = launched.client;
-        this.#autoJoined = false;
         this.#options = { pid: launched.pid, ...(options.role === undefined ? {} : { role: options.role }) };
         return launched;
       },
@@ -163,7 +149,6 @@ export class SessionManager {
         }
         this.#client = client;
         this.#attached = options;
-        this.#autoJoined = false;
         return client;
       },
       (client) => client,
@@ -193,21 +178,17 @@ export class SessionManager {
   /**
    * The current connection. If it dropped, reconnects to the same app with the same options
    * (role, capabilities) — once, shared by concurrent callers. Before any connect, joins the app when
-   * exactly one bridge-enabled app is running (as `session connect` would), so an agent need not spend
-   * turns on listing and connecting: as an observer for a tool that only reads (`need: 'observe'`), so
-   * reading never takes control from another client, and as a controller otherwise. A connection joined
-   * that way as an observer is upgraded when a tool needs control.
+   * exactly one bridge-enabled app is running, as `session connect` would (so an agent need not spend
+   * turns on listing and connecting). That asks for control like any connect: while another client
+   * controls the app, the app makes this session an observer, so joining never takes control away.
    */
-  async current(need: Need = 'control'): Promise<BridgeClient> {
-    if (this.#connecting) {
-      const joined = await this.#connecting;
-      if (!this.#needsUpgrade(need)) return joined;
-    }
+  async current(): Promise<BridgeClient> {
+    if (this.#connecting) return this.#connecting;
     const client = this.#client;
     if (!client) {
       const running = this.#autoConnect ? this.#api.listInstances() : [];
       const [only] = running;
-      if (running.length === 1 && only) return this.#join(this.#joinOptions(only, need), true);
+      if (running.length === 1 && only) return this.connect({ pid: only.handshake.pid });
       throw new BridgeError('NOT_FOUND', 'not connected to an app', {
         hint:
           running.length > 1
@@ -215,21 +196,9 @@ export class SessionManager {
             : 'Call the session tool with action "connect" first (or "list" to see running apps).',
       });
     }
-    if (this.#needsUpgrade(need)) {
-      return this.#join({ pid: this.#options.pid ?? client.handshake.pid }, true);
-    }
     if (!client.closed) return client;
     if (this.#attached !== undefined) return this.attach(this.#attached);
-    return this.#join({ ...this.#options, pid: client.handshake.pid }, this.#autoJoined);
-  }
-
-  /** Joined on its own as an observer, and now a tool needs control. */
-  #needsUpgrade(need: Need): boolean {
-    return this.#autoJoined && need === 'control' && this.#options.role === 'observer';
-  }
-
-  #joinOptions(app: AppInstance, need: Need): ConnectOptions {
-    return need === 'observe' ? { pid: app.handshake.pid, role: 'observer' } : { pid: app.handshake.pid };
+    return this.connect({ ...this.#options, pid: client.handshake.pid });
   }
 
   /** Whether a tool called now would join the app on its own (no session yet, exactly one app running). */
