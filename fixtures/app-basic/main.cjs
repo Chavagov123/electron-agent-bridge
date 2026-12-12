@@ -51,13 +51,36 @@ runFixture(async () => {
         }
         await new Promise((resolve) => setTimeout(resolve, 50));
       };
+      // Each input is checked before the next: on a slow machine a click can land before the page has
+      // focus, and keys typed then go nowhere (the test then sees fewer recorded actions).
+      const holds = async (script, ms) => {
+        for (let waited = 0; waited < ms; waited += 50) {
+          if (await page(script)) return true;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return false;
+      };
+      const until = async (script, what) => {
+        if (!(await holds(script, 3000))) throw new Error(`user-order: ${what} did not happen`);
+      };
+      const typed = "document.querySelector('#customer').value === 'Grace'";
       // In the background the OS window stays where it is; the page still gets keyboard focus.
       if (process.env.FIXTURE_BACKGROUND !== '1') window.focus();
       window.webContents.focus();
-      await click('#customer');
-      for (const keyCode of 'Grace') window.webContents.sendInputEvent({ type: 'char', keyCode });
+      // Keys sent before the field has focus are lost: click, wait for focus, type, and if the text did
+      // not arrive, clear the field and try again.
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        await click('#customer');
+        await until("document.activeElement === document.querySelector('#customer')", 'focus in Customer');
+        for (const keyCode of 'Grace') window.webContents.sendInputEvent({ type: 'char', keyCode });
+        if (await holds(typed, 1000)) break;
+        await page("document.querySelector('#customer').value = ''");
+      }
+      await until(typed, 'typing Grace');
       await click('#gift');
+      await until("document.querySelector('#gift').checked", 'checking Gift wrap');
       await click('#save');
+      await until("document.querySelector('#orders').textContent.includes('Grace')", 'saving the order');
       await new Promise((resolve) => setTimeout(resolve, 300));
       return page("document.querySelector('#orders').textContent");
     },

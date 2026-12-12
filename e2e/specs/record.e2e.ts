@@ -74,7 +74,11 @@ describe.each(versionModes())('recording flows on Electron %s (%s mode)', (elect
         return events.length >= 4;
       },
       { what: 'four recorded actions' },
-    );
+    ).catch((error: unknown) => {
+      // Say what was recorded, so a failure on CI shows which input went missing.
+      const seen = JSON.stringify(events.map(({ source, action }) => ({ source, type: action.type })));
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; recorded: ${seen}`);
+    });
     await bridge.call('record.stop', {});
     expect(events.map(({ source, action }) => ({ source, action }))).toEqual([
       {
