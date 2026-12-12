@@ -171,27 +171,37 @@ describe('InputRecorder', () => {
     expect(recorder.query().items.at(-1)?.source).toBe('user');
   });
 
-  it('records the popups an agent’s dismiss clicked away with the step they unblocked, each once', async () => {
+  it('records the agent’s own dismiss locators with the step they unblocked, never a nameless one', async () => {
     const { page, recorder } = setup();
     await recorder.start();
-    const later = { ref: 'e9', role: 'button', name: 'Later' };
-    await recorder.noteAgentRun(
-      'wc1',
-      new PageAgentClient(page, bundle),
-      [{ type: 'click', locator: { ref: 'e7' } }],
-      [
-        {
-          ok: true,
-          resolved: [{ ref: 'e7', role: 'button', name: 'Save' }],
-          dismissed: [later, later],
-        } as unknown as Parameters<InputRecorder['noteAgentRun']>[3][number],
-      ],
-    );
-    expect(recorder.query().items.map(({ action, dismiss }) => ({ action, dismiss }))).toEqual([
-      {
-        action: { type: 'click', locator: { role: 'button', name: 'stable-e7', exact: true } },
-        dismiss: [{ role: 'button', name: 'stable-e9', exact: true }],
-      },
+    const client = new PageAgentClient(page, bundle);
+    type Step = Parameters<InputRecorder['noteAgentRun']>[3][number];
+    const clicked = (...dismissed: { ref: string; role: string; name: string }[]): Step =>
+      ({
+        ok: true,
+        resolved: [{ ref: 'e7', role: 'button', name: 'Save' }],
+        dismissed,
+      }) as unknown as Step;
+    const later = { role: 'button', name: 'Later' };
+    const click = { type: 'click', locator: { ref: 'e7' } } as const;
+    // By role and name: kept as the agent wrote it, once.
+    await recorder.noteAgentRun('wc1', client, { actions: [click], dismiss: [later] }, [
+      clicked({ ref: 'e9', ...later }, { ref: 'e9', ...later }),
+    ]);
+    // By ref: the clicked element's stable locator; a nameless × is left out.
+    await recorder.noteAgentRun('wc1', client, { actions: [click], dismiss: [{ ref: 'e9' }] }, [
+      clicked({ ref: 'e9', ...later }),
+    ]);
+    await recorder.noteAgentRun('wc1', client, { actions: [click], dismiss: [{ ref: 'e4' }] }, [
+      clicked({ ref: 'e4', role: 'button', name: '' }),
+    ]);
+    // Nothing clicked away: nothing to replay.
+    await recorder.noteAgentRun('wc1', client, { actions: [click], dismiss: [later] }, [clicked()]);
+    expect(recorder.query().items.map(({ dismiss }) => dismiss)).toEqual([
+      [later],
+      [{ role: 'button', name: 'stable-e9', exact: true }],
+      undefined,
+      undefined,
     ]);
   });
 

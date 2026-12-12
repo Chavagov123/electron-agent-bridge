@@ -159,9 +159,10 @@ export class InputRecorder {
   async noteAgentRun(
     targetId: string,
     client: PageAgentClient,
-    actions: readonly Action[],
+    run: { readonly actions: readonly Action[]; readonly dismiss?: readonly Locator[] | undefined },
     results: readonly StepResult[],
   ): Promise<void> {
+    const { actions, dismiss = [] } = run;
     if (!this.#active) return;
     for (const [index, action] of actions.entries()) {
       const result = results[index];
@@ -169,17 +170,13 @@ export class InputRecorder {
       const locators = await Promise.all(
         (result.resolved ?? []).map((element) => stableLocator(client, element)),
       );
-      // What `dismiss` clicked away is usually gone by now: its role and name stand in for it.
-      const dismissed = await Promise.all(
-        (result.dismissed ?? []).map((element) => stableLocator(client, element)),
-      );
-      const dismiss = [...new Map(dismissed.map((locator) => [JSON.stringify(locator), locator])).values()];
+      const replayed = await dismissedLocators(client, dismiss, result.dismissed ?? []);
       this.#push({
         ts: this.#deps.clock.now(),
         target: targetId,
         source: 'agent',
         action: withLocators(action, locators),
-        ...(dismiss.length > 0 ? { dismiss } : {}),
+        ...(replayed.length > 0 ? { dismiss: replayed } : {}),
       });
     }
   }
@@ -280,6 +277,27 @@ async function stableLocator(client: PageAgentClient, element: ResolvedElement):
       ? { text: element.name, exact: true }
       : { role: element.role, name: element.name, exact: true };
   }
+}
+
+/**
+ * What a replay should click away for a step whose `dismiss` clicked something: the agent's own
+ * locators (what it asked to click away, minus refs, which do not outlive the page), and for each ref
+ * that clicked, the element's role and name. A popup without a name is left out rather than recorded as
+ * a bare role, which on replay would match any button of a modal ("Delete" as well as "×").
+ */
+async function dismissedLocators(
+  client: PageAgentClient,
+  asked: readonly Locator[],
+  clicked: readonly ResolvedElement[],
+): Promise<Locator[]> {
+  if (clicked.length === 0) return [];
+  const byRef = await Promise.all(
+    clicked
+      .filter((element) => element.name !== '' && asked.some((locator) => locator.ref === element.ref))
+      .map((element) => stableLocator(client, element)),
+  );
+  const named = [...asked.filter((locator) => locator.ref === undefined), ...byRef];
+  return [...new Map(named.map((locator) => [JSON.stringify(locator), locator])).values()].slice(0, 5);
 }
 
 /** The action with its element locators (in `resolved` order) swapped for stable ones. */

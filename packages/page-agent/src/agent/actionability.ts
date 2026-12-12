@@ -122,6 +122,15 @@ const CLICKABLE: Requirements = { enabled: true, hitTest: true };
 /** Open modals: they block (and hide from the tree) the whole page behind them. */
 const MODAL = '[aria-modal="true"], dialog[open]';
 
+export interface OverlayOptions {
+  /**
+   * Whether an open modal may count as blocking an element found by role, name, text or CSS. The
+   * caller says so once the step has waited a while for its element: until then it may still render
+   * inside the modal. An element given by ref (one the agent saw) never waits.
+   */
+  readonly modals?: boolean;
+}
+
 /**
  * The `dismiss` element, if it can be clicked now and belongs to what blocks `target`: the popup that
  * covers it (the two share a container the target is not in), or an open modal the target is not in.
@@ -133,9 +142,10 @@ export async function blockingOverlay(
   target: Locator,
   dismiss: Locator,
   context: ActionabilityContext,
+  options: OverlayOptions = {},
 ): Promise<ActionTarget | null> {
   for (const el of resolveLocator(dismiss, context)) {
-    if (!blocks(el, target, context)) continue;
+    if (!blocks(el, target, context, options)) continue;
     try {
       return await actionTarget({ ref: `e${context.refs.refOf(el)}` }, CLICKABLE, context);
     } catch {
@@ -146,9 +156,20 @@ export async function blockingOverlay(
 }
 
 /** Whether `el` belongs to what blocks `target`: an open modal it is not in, or a popup covering it. */
-function blocks(el: Element, target: Locator, context: ActionabilityContext): boolean {
+function blocks(
+  el: Element,
+  target: Locator,
+  context: ActionabilityContext,
+  options: OverlayOptions,
+): boolean {
   const modal = el.closest(MODAL);
-  if (modal !== null && !isHidden(modal)) return blockedByModal(modal, target, context);
+  if (modal !== null && !isHidden(modal)) {
+    if (target.ref === undefined && options.modals !== true) return false;
+    // The page behind a modal is hidden from the tree, so look in the whole document. The element
+    // must be there, and outside the modal.
+    const targets = resolveInDom(target, context);
+    return targets.length > 0 && targets.every((candidate) => !composedContains(modal, candidate));
+  }
   let blocked: Element;
   try {
     blocked = resolveOne(target, context).el;
@@ -165,51 +186,6 @@ function blocks(el: Element, target: Locator, context: ActionabilityContext): bo
   if (!hit || composedContains(blocked, hit)) return false;
   const shared = commonAncestor(el, hit);
   return shared !== null && !composedContains(shared, blocked);
-}
-
-/** How long a modal must stay unchanged before it counts as blocking an element found behind it. */
-const MODAL_SETTLED_MS = 1_000;
-/** When each modal's content last changed (or was first seen), by a watcher on the modal. */
-const modalChanges = new WeakMap<Element, { last: number; readonly observer: MutationObserver }>();
-
-/**
- * Whether an open modal blocks `target`. The page behind a modal is hidden from the tree, so the target
- * is looked for in the whole document, and it must be there and outside the modal. Given by ref, that is
- * the element the agent saw. Otherwise the step may be waiting for an element still to render inside
- * the modal, while one with the same role and name sits behind it: the modal counts only once it has
- * finished loading (not busy, no progress bar) and its content has not changed for
- * {@link MODAL_SETTLED_MS}. When unsure, the modal is left alone and the step keeps waiting.
- */
-function blockedByModal(modal: Element, target: Locator, context: ActionabilityContext): boolean {
-  const targets = resolveInDom(target, context);
-  if (targets.length === 0 || targets.some((candidate) => composedContains(modal, candidate))) return false;
-  if (target.ref !== undefined) return true;
-  if (modal.closest('[aria-busy="true"]') !== null || modal.querySelector('[aria-busy="true"]') !== null)
-    return false;
-  const loading = modal.querySelectorAll('[role="progressbar"], progress');
-  if (Array.from(loading).some((bar) => !isHidden(bar))) return false;
-  return settledFor(modal) >= MODAL_SETTLED_MS;
-}
-
-/** How long the modal's content has been unchanged; 0 when first seen (its past is unknown). */
-function settledFor(modal: Element): number {
-  const clock = modal.ownerDocument.defaultView?.performance ?? performance;
-  const now = clock.now();
-  const known = modalChanges.get(modal);
-  if (known) return now - known.last;
-  const observer = new MutationObserver(() => {
-    const watched = modalChanges.get(modal);
-    if (!modal.isConnected || watched === undefined) {
-      observer.disconnect();
-      modalChanges.delete(modal);
-      return;
-    }
-    watched.last = clock.now();
-  });
-  observer.observe(modal, { subtree: true, childList: true, attributes: true, characterData: true });
-  const record = { last: now, observer };
-  modalChanges.set(modal, record);
-  return 0;
 }
 
 function commonAncestor(a: Element, b: Node): Element | null {

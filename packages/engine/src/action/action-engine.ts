@@ -74,7 +74,7 @@ export class ActionEngine {
     await observer.start();
     const notes: Limitation[] = [];
     const steps = await this.#steps(client, observer, params, notes);
-    await this.#deps.recorder?.noteAgentRun(target.id, client, params.actions, steps);
+    await this.#deps.recorder?.noteAgentRun(target.id, client, params, steps);
     // Every step sampled the page after settling: nothing new to read before reporting.
     const observations = await observer.finish({ sampled: steps.length > 0 });
     const after = before === undefined ? undefined : await finalDelta(client, before.cursor, notes);

@@ -153,6 +153,28 @@ describe('ActionEngine', () => {
     expect(page.sent('Input.dispatchMouseEvent')).toEqual([]);
   });
 
+  it('lets a modal count only after the step waited half its time, at most a second', async () => {
+    const asked: boolean[] = [];
+    const page = new FakeAgentPage(
+      agentWith({
+        actionTarget: () => {
+          throw new AgentCode('NOT_FOUND', 'no element matches');
+        },
+        blockingOverlay: (...args: never[]) => {
+          asked.push((args[2] as unknown as { modals: boolean }).modals);
+          return null;
+        },
+      }),
+    );
+    await run(page, [{ type: 'click', locator: { role: 'button', name: 'Save' } }], {
+      timeoutMs: 300,
+      dismiss: [{ role: 'button', name: 'Close' }],
+    });
+    expect(asked[0]).toBe(false);
+    expect(asked.at(-1)).toBe(true);
+    expect(asked.indexOf(true)).toBeGreaterThan(0);
+  });
+
   it.each([
     ['HIDDEN', 'Open whatever reveals the element'],
     ['DISABLED', 'Fill in what the form requires'],

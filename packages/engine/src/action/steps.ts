@@ -93,11 +93,12 @@ async function locate(
   requirements: Requirements,
   context: StepContext,
 ): Promise<ActionTarget> {
+  const started = context.clock.now();
   const target = await waitForTarget(context.client, context.clock, {
     locator,
     requirements,
     deadline: context.deadline,
-    onBlocked: () => dismissOverlay(locator, context),
+    onBlocked: () => dismissOverlay(locator, context, started),
   });
   context.resolved?.push({ ref: target.ref, role: target.role, name: target.name });
   if (target.healed && locator.ref !== undefined) {
@@ -109,19 +110,28 @@ async function locate(
   return target;
 }
 
+/** The longest a step waits for its element before a modal over it may be clicked away. */
+const MODAL_GRACE_MS = 1_000;
+
 /**
  * While a step's element is blocked: click the first of the step's `dismiss` locators that can be
  * clicked right now and belongs to what blocks it (the popup over it, an open modal), then wait until it
  * has gone. `true` if one was clicked. A popup that keeps coming back is clicked away at most
  * {@link MAX_DISMISSALS_PER_STEP} times per step.
+ *
+ * An open modal counts only once the step has waited for its element a while (half its time, at most
+ * {@link MODAL_GRACE_MS}), unless the element is a ref: until then the element may still render inside
+ * the modal, while one with the same role and name sits behind it.
  */
-async function dismissOverlay(target: Locator, context: StepContext): Promise<boolean> {
+async function dismissOverlay(target: Locator, context: StepContext, started: number): Promise<boolean> {
   const { dismiss, dismissed } = context;
   if (dismiss === undefined || dismiss.length === 0) return false;
   if ((dismissed?.length ?? 0) >= MAX_DISMISSALS_PER_STEP) return false;
+  const grace = Math.min(MODAL_GRACE_MS, (context.deadline - started) / 2);
+  const modals = context.clock.now() - started >= grace;
   for (const locator of dismiss) {
     const overlay = await context.client
-      .invoke<ActionTarget | null>('blockingOverlay', [target, locator])
+      .invoke<ActionTarget | null>('blockingOverlay', [target, locator, { modals }])
       .catch(() => null);
     if (overlay === null) continue; // Not there, not clickable, or not what blocks the element.
     await context.input.click(overlay);

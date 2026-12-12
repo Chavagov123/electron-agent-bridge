@@ -5,6 +5,7 @@ import {
   blockingOverlay,
   type ActionTarget,
   type ActionabilityContext,
+  type OverlayOptions,
   type Requirements,
 } from './actionability.js';
 import {
@@ -32,7 +33,11 @@ export interface ActionApi {
   /** Resolve and check one element for an action; the point is in top-level viewport CSS px. */
   actionTarget(locator: Locator, requirements: Requirements): Promise<AgentResult<ActionTarget>>;
   /** A `dismiss` element that can be clicked now and blocks `target` (a popup over it, an open modal). */
-  blockingOverlay(target: Locator, dismiss: Locator): Promise<AgentResult<ActionTarget | null>>;
+  blockingOverlay(
+    target: Locator,
+    dismiss: Locator,
+    options?: OverlayOptions,
+  ): Promise<AgentResult<ActionTarget | null>>;
   focus(ref: string, selectAll: boolean): AgentResult<true>;
   state(ref: string): AgentResult<ControlState>;
   setValue(ref: string, value: string): AgentResult<ControlState>;
@@ -69,7 +74,8 @@ export function createActionApi(win: Window, context: ActionabilityContext): Act
   };
   return {
     actionTarget: (locator, requirements) => guardAsync(() => actionTarget(locator, requirements, context)),
-    blockingOverlay: (target, dismiss) => guardAsync(() => blockingOverlay(target, dismiss, context)),
+    blockingOverlay: (target, dismiss, options) =>
+      guardAsync(() => blockingOverlay(target, dismiss, context, options)),
     focus: (ref, selectAll) =>
       guard(() => {
         focusForInput(byRef(ref), selectAll);

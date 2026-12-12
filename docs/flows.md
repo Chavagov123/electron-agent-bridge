@@ -92,8 +92,9 @@ checkbox, radio and select changes, and command keys (Enter, Escape, Tab, arrows
 `Control+S`) — and what agents run through `act`. Each action gets the most stable locator that finds
 exactly that element: role and exact name (with `nth` when the name is shared), then exact text, then
 an id, a test id or a CSS path. Input the page receives while an agent's action runs is the agent's
-and is not recorded twice. Popups an agent's `dismiss` clicked away become that step's `dismiss`, so a
-replay clicks them away only if they show up again. Password fields are never recorded: the flow reads them from
+and is not recorded twice. When an agent's `dismiss` clicked a popup away, its `dismiss` locators become
+that step's `dismiss` (refs as the clicked element's role and name; a popup without a name is left out),
+so a replay clicks the popup away only if it shows up again. Password fields are never recorded: the flow reads them from
 `${env.FLOW_SECRET_1}`, `${env.FLOW_SECRET_2}`…
 
 Agents record with the `session` tool: `action: recordStart`, then `action: recordStop` (optionally
