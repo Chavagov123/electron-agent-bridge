@@ -1,6 +1,61 @@
 # @electron-agent-bridge/mcp
 
 
+## 1.2.0
+
+### Minor Changes
+
+- c5974d2: `act` takes `dismiss`: locators of popups to click away when they block a step (protocol 1.2). While a
+  step waits for its element and finds it covered or hidden, a `dismiss` locator is clicked with trusted
+  input only if it belongs to what blocks the element: the popup covering it (they share a container the
+  element is not in) or an open modal the element is not in. A modal counts when the element is a ref
+  (one the agent saw behind it), or once the step has waited half its time for the element (at most a
+  second), since the element may still render inside it. A matching button elsewhere on the page, or
+  in the dialog the element is in, is never clicked; when a `dismiss` locator matches several elements, the
+  first that qualifies is clicked. The step
+  then waits until the popup has gone (it may fade out) and goes on at once, instead of waiting out its
+  timeout and reporting `OCCLUDED`. Each step reports what it clicked away (`dismissed`). In `act` output,
+  the step line says how many popups it clicked away, on failures too, and their names are listed as
+  untrusted page text. A popup that keeps coming back is clicked away at most three times per step.
+  Runtimes older than protocol 1.2 ignore the field.
+  
+  Flow `act` steps take `dismiss` too. A recording keeps the agent's `dismiss` locators on the
+  steps where one clicked something (recorded events carry them; a popup without a name is left out), so `eab run` clicks them away again only if they show
+  up; before, the replay waited on the popup and failed with `OCCLUDED`.
+- b3c2af1: Better tool definitions for agents. Every MCP tool now has a `title` and annotations (`readOnlyHint`,
+  `destructiveHint`, `openWorldHint`). Each description says when to use a sibling tool instead, whether
+  the tool changes the app, and what it returns. `session` documents `attach`. The compact profile adds
+  short notes to common parameters, gives `session`, `app` and `dialogs` their own compact schemas, and
+  drops the repeated `$schema` URL. The compact tool list grows from about 11.7k to 13.5k characters.
+  `describeTools(profile)` lists every tool as `tools/list` would advertise it, for tooling. Measured with
+  TDQS (see docs/tool-quality.md), the compact profile's overall score goes from 3.4 to 4.0.
+- 842d8e3: Tools join the app on their own when no session is open and exactly one bridge-enabled app is running,
+  as `session connect` would; with several apps, or after `session close`, they still ask for a connect.
+  An agent no longer spends its first two turns on `session list` and `session connect`. Joining asks for
+  control like `session connect`: it never takes control from a client that has it (the server then joins as
+  an observer), but while the server holds control, a client that connects later (such as the `eab` CLI)
+  observes. `eab-mcp --no-auto-connect` turns joining off.
+  
+  Behaviour change: MCP tools now join the only running app on their own. Before, every tool but `session`
+  failed with "not connected to an app" until the agent connected. Code that relied on that error, to connect on its own terms first, should start the server with
+  `--no-auto-connect`.
+  
+  A `session connect` that overlaps a `session close` no longer leaves a connection open after the close.
+  
+  `app action=window` also takes `target`, a page id or name from `targets`, and controls the window that
+  shows it. Before, an agent had to map a page (`wc4`) to its window id (`2`) through `app action=info`.
+
+### Patch Changes
+
+- 842d8e3: `find` shows the table row a match is in: `cell "Item 437" [e2689] in row "437 Item 437 59.00 Edit 437"
+  [e2688]`. A cell found by its text now answers a question about its row (its price, its status) in the
+  same call, and the row's ref zooms into it with snapshot `root`. Before, an agent had to read the whole
+  table to find the row's other cells, and on large tables it misread columns.
+- Updated dependencies [c5974d2]
+  - @electron-agent-bridge/core@1.2.0
+  - @electron-agent-bridge/client@1.2.0
+  - @electron-agent-bridge/attach@1.2.0
+
 ## 1.1.2
 
 ### Patch Changes
