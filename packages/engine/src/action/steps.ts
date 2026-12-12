@@ -115,7 +115,11 @@ async function focusOn(locator: Locator, selectAll: boolean, context: StepContex
   return target;
 }
 
-/** Replace the field's content: select all, then trusted text input; verify, else fall back to JS. */
+/**
+ * Replace the field's content: select all, then trusted text input. A field that formats what was typed
+ * (a phone or card mask) keeps its own formatting; one that rejected it gets the value set directly. The
+ * step fails when neither took, instead of reporting a value the field does not hold.
+ */
 async function fill(locator: Locator, value: string, context: StepContext): Promise<void> {
   const target = await locate(locator, FOCUSABLE, context);
   if (target.tag === 'select') return selectValues(target, [value], context);
@@ -124,17 +128,70 @@ async function fill(locator: Locator, value: string, context: StepContext): Prom
       hint: 'Use check/uncheck for checkboxes, select for dropdowns, upload for file inputs.',
     });
   }
+  // What a password field holds is never repeated in notes or errors.
+  const shown = (text: string | undefined): string =>
+    target.inputType === 'password' ? 'a different value' : JSON.stringify(text ?? '');
   await context.client.invoke('focus', [target.ref, true]);
   if (value === '') await context.input.press('Delete');
   else await context.input.insertText(value);
-  const state = await context.client.invoke<ControlState>('state', [target.ref]);
-  if (normalise(state.value) === normalise(value)) return;
-  // Masked inputs and custom editors may reject or transform typed text: set the value directly.
+  const typed = (await context.client.invoke<ControlState>('state', [target.ref])).value;
+  if (normalise(typed) === normalise(value)) return;
+  if (sameCharacters(typed, value)) {
+    context.notes.push({
+      code: LIMITATION_CODES.approximate,
+      message:
+        target.inputType === 'password'
+          ? `${target.ref} formatted the typed value.`
+          : `${target.ref} formatted the typed value as ${JSON.stringify(typed ?? '')}.`,
+    });
+    return;
+  }
+  // Custom editors may reject typed text: set the value directly, then check that it stayed.
   await context.client.invoke('setValue', [target.ref, value]);
+  const set = (await context.client.invoke<ControlState>('state', [target.ref])).value;
+  if (normalise(set) !== normalise(value) && !sameCharacters(set, value)) {
+    throw new BridgeError(
+      'INTERNAL',
+      `could not fill ${target.ref}: after typing and setting the value it shows ${shown(set)}`,
+      {
+        hint:
+          'The field may be masked or controlled by the page. Type the value as the field shows it (for ' +
+          'example with its prefix), or click into it and use type.',
+      },
+    );
+  }
   context.notes.push({
     code: LIMITATION_CODES.approximate,
     message: `Typing into ${target.ref} did not produce the value; it was set directly (untrusted input events).`,
   });
+}
+
+/**
+ * Whether two values are the same apart from formatting a field adds or drops: case, spaces, brackets, a
+ * dash or slash between two characters (555-1234, 12/34), a comma grouping thousands (1,000), symbols
+ * around the value ($12.50, 50 %) and a country code in front (+1 555-1234). Characters that change the
+ * value (a decimal point, a minus or plus sign, an @, another digit) must match.
+ */
+function sameCharacters(shown: string | undefined, wanted: string): boolean {
+  const want = significant(wanted);
+  if (want === '') return false;
+  const held = significant(shown ?? '');
+  const at = held.indexOf(want);
+  if (at === -1) return false;
+  return ADDED_BEFORE.test(held.slice(0, at)) && ADDED_AFTER.test(held.slice(at + want.length));
+}
+
+/** What a field may put before the value: symbols, or a country code. */
+const ADDED_BEFORE = /^(?:\+\d{1,3})?[^\p{L}\p{N}+\-.]*$/u;
+/** What a field may put after the value: symbols. */
+const ADDED_AFTER = /^[^\p{L}\p{N}+\-.]*$/u;
+
+function significant(text: string): string {
+  return text
+    .toLocaleLowerCase()
+    .replace(/[\s()[\]]/gu, '')
+    .replace(/(?<=[\p{L}\p{N}])[-/](?=[\p{L}\p{N}])/gu, '')
+    .replace(/(?<=\p{N}),(?=\p{N}{3}(?!\p{N}))/gu, '');
 }
 
 async function fillField(

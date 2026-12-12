@@ -64,6 +64,20 @@ export default defineConfig({
           fileParallelism: false,
         },
       },
+      {
+        resolve,
+        ssr,
+        test: {
+          // Agent-task benchmark (pnpm bench): not part of CI or test:e2e.
+          name: 'bench',
+          include: ['e2e/bench/**/*.run.ts'],
+          setupFiles: ['e2e/harness/setup.ts'],
+          environment: 'node',
+          testTimeout: 600_000,
+          hookTimeout: 60_000,
+          fileParallelism: false,
+        },
+      },
     ],
   },
 });
