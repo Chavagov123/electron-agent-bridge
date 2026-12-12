@@ -11,6 +11,7 @@ import { z } from 'zod';
 
 import { untrusted } from '../render/text.js';
 import { definedOf } from './defined.js';
+import type { SessionManager } from '../session/session-manager.js';
 import { defineTool } from './tool.js';
 import { appKey } from './cursor-key.js';
 
@@ -19,8 +20,9 @@ export const sessionTool = defineTool({
   title: 'Session',
   annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   description:
-    'Connect to an Electron app. Other tools join the app on their own when exactly one bridge-enabled app ' +
-    'runs; otherwise call this first. action=list shows running bridge-enabled ' +
+    'Connect to an Electron app. Not needed when one bridge-enabled app is running: the other tools join it ' +
+    'on their own, so start with them. Use it when several run, or to launch or attach. action=list shows ' +
+    'running bridge-enabled ' +
     'apps; connect joins one (newest, or pid); launch starts an unmodified app with the bridge injected ' +
     '(closed again with the session); attach joins an app started with --remote-debugging-port (pages only: ' +
     'no ipc, app or main logs); status; close ends the session. recordStart/recordStop record user and act ' +
@@ -94,7 +96,7 @@ export const sessionTool = defineTool({
       case 'recordStop':
         return stopRecording(await sessions.current(), cursors, input);
       case 'list':
-        return renderInstances(sessions.list());
+        return listed(sessions);
       case 'connect': {
         const client = await sessions.connect({
           ...(input.pid === undefined ? {} : { pid: input.pid }),
@@ -135,6 +137,15 @@ export const sessionTool = defineTool({
     }
   },
 });
+
+/** The running apps, and whether a connect is needed at all. */
+function listed(sessions: SessionManager): string {
+  const running = sessions.list();
+  const note = sessions.joinsOnItsOwn(running)
+    ? '\nNo connect needed: the other tools join this app on their own.'
+    : '';
+  return `${renderInstances(running)}${note}`;
+}
 
 function renderInstances(instances: AppInstance[]): string {
   if (instances.length === 0) return 'No bridge-enabled apps are running (start one with EAB_ENABLE=1).';

@@ -192,6 +192,16 @@ export class SessionManager {
     return this.connect({ ...this.#options, pid: client.handshake.pid });
   }
 
+  /** Whether a tool called now would join the app on its own (no session yet, exactly one app running). */
+  joinsOnItsOwn(running: readonly AppInstance[] = this.#api.listInstances()): boolean {
+    return (
+      this.#client === undefined &&
+      this.#connecting === undefined &&
+      this.#autoConnect &&
+      running.length === 1
+    );
+  }
+
   status(): BridgeClient | undefined {
     return this.#client;
   }
