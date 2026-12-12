@@ -51,6 +51,8 @@ export class SessionManager {
   #attached: { readonly port: number; readonly host?: string } | undefined;
   /** Bumped by close(): work that started before a close must not resurrect the session. */
   #epoch = 0;
+  /** Until the agent closes the session, a tool called before any connect joins the only running app. */
+  #autoConnect = true;
 
   constructor(api: ClientApi, options: SessionManagerOptions = {}) {
     this.#api = api;
@@ -167,14 +169,22 @@ export class SessionManager {
 
   /**
    * The current connection. If it dropped, reconnects to the same app with the same options
-   * (role, capabilities) — once, shared by concurrent callers.
+   * (role, capabilities) — once, shared by concurrent callers. Before any connect, joins the app when
+   * exactly one bridge-enabled app is running (as `session connect` would), so an agent need not spend
+   * turns on listing and connecting.
    */
   async current(): Promise<BridgeClient> {
     if (this.#connecting) return this.#connecting;
     const client = this.#client;
     if (!client) {
+      const running = this.#autoConnect ? this.#api.listInstances() : [];
+      const [only] = running;
+      if (running.length === 1 && only) return this.connect({ pid: only.handshake.pid });
       throw new BridgeError('NOT_FOUND', 'not connected to an app', {
-        hint: 'Call the session tool with action "connect" first (or "list" to see running apps).',
+        hint:
+          running.length > 1
+            ? `${running.length} apps are running: call the session tool with action "connect" and a pid.`
+            : 'Call the session tool with action "connect" first (or "list" to see running apps).',
       });
     }
     if (!client.closed) return client;
@@ -189,6 +199,7 @@ export class SessionManager {
   /** Disconnect, and close the app this session launched (killing it and its processes). */
   close(): void {
     this.#epoch++;
+    this.#autoConnect = false;
     this.#release();
   }
 

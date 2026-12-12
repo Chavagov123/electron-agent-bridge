@@ -186,8 +186,22 @@ export function describeMatches(elements: readonly Element[], refs: RefTable, li
     const name = semantic === ROW && shownText === '' ? clip(contentName(el), MAX_NAME) : shown;
     const role = semantic ?? 'generic';
     const text = typeof name === 'string' ? name : name.text;
-    return { ref: `e${ref}`, role, name: text, line: headOf(el, role, ref, name) };
+    return { ref: `e${ref}`, role, name: text, line: headOf(el, role, ref, name) + inRow(el, role, refs) };
   });
+}
+
+/**
+ * For a match inside a table row (a cell, a link or button in it), the row's text and ref: a cell found
+ * by its text ("Item 437") then answers the question about its row ("its price") in the same call, and
+ * the ref lets an agent zoom into the row with snapshot `root`.
+ */
+function inRow(el: Element, role: string, refs: RefTable): string {
+  if (role === ROW) return '';
+  for (let at = el.parentElement; at && at !== el.ownerDocument.body; at = at.parentElement) {
+    if (snapshotRoleOf(at) !== ROW) continue;
+    return ` in row ${JSON.stringify(clip(contentName(at), MAX_NAME))} [e${refs.refOf(at)}]`;
+  }
+  return '';
 }
 
 function nameOf(head: string): string {

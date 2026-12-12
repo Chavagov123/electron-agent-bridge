@@ -19,7 +19,8 @@ export const sessionTool = defineTool({
   title: 'Session',
   annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   description:
-    'Connect to an Electron app; call this before any other tool. action=list shows running bridge-enabled ' +
+    'Connect to an Electron app. Other tools join the app on their own when exactly one bridge-enabled app ' +
+    'runs; otherwise call this first. action=list shows running bridge-enabled ' +
     'apps; connect joins one (newest, or pid); launch starts an unmodified app with the bridge injected ' +
     '(closed again with the session); attach joins an app started with --remote-debugging-port (pages only: ' +
     'no ipc, app or main logs); status; close ends the session. recordStart/recordStop record user and act ' +

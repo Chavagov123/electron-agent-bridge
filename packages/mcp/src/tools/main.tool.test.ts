@@ -117,7 +117,7 @@ describe('app tool', () => {
   it('explains missing window and menu arguments, and a closed window', async () => {
     const client = await connectedWith({ 'window.control': { data: {}, limitations: [] } });
     expect((await callText(client, 'app', { action: 'window' })).text).toContain(
-      'needs `window` and `windowAction`',
+      'needs `windowAction` and one of `window` or `target`',
     );
     expect((await callText(client, 'app', { action: 'menu' })).text).toContain(
       'exactly one of menuId or menuPath',
@@ -125,6 +125,35 @@ describe('app tool', () => {
     expect((await callText(client, 'app', { action: 'window', window: 3, windowAction: 'close' })).text).toBe(
       'Window 3: close done.\nclosed',
     );
+  });
+
+  it('controls the window showing a page given by its id or name', async () => {
+    const page = (id: string, name: string) => ({
+      id,
+      name,
+      kind: 'window',
+      title: name,
+      url: 'x',
+      attached: true,
+    });
+    const client = await connectedWith({
+      'targets.list': { data: { targets: [page('wc1', 'main'), page('wc4', 'settings')] }, limitations: [] },
+      'app.info': {
+        data: { windows: [window1, { ...window1, id: 2, target: 'wc4', visible: false, focused: false }] },
+        limitations: [],
+      },
+      'window.control': { data: { window: { ...window1, id: 2, target: 'wc4' } }, limitations: [] },
+    });
+    for (const target of ['wc4', 'settings']) {
+      const shown = await callText(client, 'app', { action: 'window', target, windowAction: 'show' });
+      expect(shown.text).toContain('Window 2: show done.');
+    }
+    expect(calls.filter((call) => call.method === 'window.control').map((call) => call.params)).toEqual([
+      { window: 2, action: 'show' },
+      { window: 2, action: 'show' },
+    ]);
+    const missing = await callText(client, 'app', { action: 'window', target: 'nope', windowAction: 'show' });
+    expect(missing.text).toContain('no window shows the page "nope"');
   });
 
   it('says when there are no windows', async () => {
