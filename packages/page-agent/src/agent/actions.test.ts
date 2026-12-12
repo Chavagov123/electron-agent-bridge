@@ -187,7 +187,20 @@ describe('blockingOverlay', () => {
 
   it('returns a dismiss button in an open modal, which hides the page behind it', async () => {
     popupPage('role="dialog" aria-modal="true"', false);
-    expect(value(await agent.blockingOverlay({ css: '#missing' }, later))).toMatchObject({ name: 'Later' });
+    expect(value(await agent.blockingOverlay({ css: '#save' }, later))).toMatchObject({ name: 'Later' });
+  });
+
+  it('leaves alone the modal the element is in, or may yet render in', async () => {
+    popupPage('role="dialog" aria-modal="true"', false);
+    document.getElementById('popup')!.insertAdjacentHTML('beforeend', '<input id="inside">');
+    expect(value(await agent.blockingOverlay({ css: '#inside' }, later))).toBeNull();
+    expect(value(await agent.blockingOverlay({ css: '#missing' }, later))).toBeNull();
+  });
+
+  it('takes the first match that blocks the element when the dismiss locator matches several', async () => {
+    popupPage();
+    document.getElementById('later')!.textContent = 'Close';
+    expect(value(await agent.blockingOverlay(save, close))).toMatchObject({ name: 'Close', x: 350 });
   });
 });
 
@@ -338,6 +351,47 @@ describe('observations and conditions', () => {
       expect(value(await agent.quiet(30, 150))).toBeGreaterThanOrEqual(145);
     } finally {
       clearInterval(fading);
+    }
+  });
+
+  it('waits out a drawer sliding in, but not other elements moving', async () => {
+    setPage('<div id="drawer" style="position: fixed"></div><div id="track"></div>');
+    const slide = async (id: string): Promise<number> => {
+      const el = document.getElementById(id)!;
+      let left = 300;
+      // jsdom has no layout: the box follows the inline left.
+      vi.spyOn(el, 'getBoundingClientRect').mockImplementation(() =>
+        DOMRect.fromRect({ x: left, y: 0, width: 200, height: 100 }),
+      );
+      const moving = setInterval(() => {
+        left = Math.max(0, left - 2);
+        el.style.left = `${String(left)}px`;
+      }, 2);
+      const sliding = new Promise((resolve) => setTimeout(resolve, 200));
+      try {
+        return value(await agent.quiet(30, 1000));
+      } finally {
+        await sliding;
+        clearInterval(moving);
+      }
+    };
+    expect(await slide('drawer')).toBeGreaterThanOrEqual(150);
+    expect(await slide('track')).toBeLessThan(150);
+  });
+
+  it('reads what shows an element without writing to another element (strict CSP)', async () => {
+    setPage('<div id="popup"></div>');
+    const popup = document.getElementById('popup')!;
+    const writes = vi.spyOn(Element.prototype, 'setAttribute');
+    const changing = setInterval(() => {
+      popup.style.width = `${String(Math.random())}px`;
+    }, 2);
+    try {
+      await agent.quiet(10, 60);
+      expect(writes.mock.contexts.filter((element) => element !== popup)).toEqual([]);
+    } finally {
+      clearInterval(changing);
+      writes.mockRestore();
     }
   });
 

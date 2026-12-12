@@ -124,41 +124,52 @@ const MODAL = '[aria-modal="true"], dialog[open]';
 
 /**
  * The `dismiss` element, if it can be clicked now and belongs to what blocks `target`: the popup that
- * covers it (the two share a container the target is not in), or an open modal. `null` otherwise, so a
- * button elsewhere that happens to match (the page's own "Close") is never clicked.
+ * covers it (the two share a container the target is not in), or an open modal the target is not in.
+ * `null` otherwise, so a button elsewhere that happens to match (the page's own "Close", or the Close of
+ * the dialog the target is in) is never clicked. When `dismiss` matches several elements, the first that
+ * qualifies is used.
  */
 export async function blockingOverlay(
   target: Locator,
   dismiss: Locator,
   context: ActionabilityContext,
 ): Promise<ActionTarget | null> {
-  let overlay: ActionTarget;
-  try {
-    overlay = await actionTarget(dismiss, CLICKABLE, context);
-  } catch {
-    return null;
+  for (const el of resolveLocator(dismiss, context)) {
+    if (!blocks(el, target, context)) continue;
+    try {
+      return await actionTarget({ ref: `e${context.refs.refOf(el)}` }, CLICKABLE, context);
+    } catch {
+      // Not clickable now (covered, disabled, moving): try the next match.
+    }
   }
-  const id = parseRef(overlay.ref);
-  const el = id === undefined ? undefined : context.refs.element(id);
-  if (!el) return null;
+  return null;
+}
+
+/** Whether `el` belongs to what blocks `target`: an open modal it is not in, or a popup covering it. */
+function blocks(el: Element, target: Locator, context: ActionabilityContext): boolean {
   const modal = el.closest(MODAL);
-  if (modal !== null && !isHidden(modal)) return overlay;
+  if (modal !== null && !isHidden(modal)) {
+    // The page behind a modal is hidden from the tree, so look in the whole document. A target not there
+    // (yet) may still render inside the modal: leave the modal alone.
+    const targets = resolveInDom(target, context);
+    return targets.length > 0 && targets.every((candidate) => !composedContains(modal, candidate));
+  }
   let blocked: Element;
   try {
     blocked = resolveOne(target, context).el;
   } catch {
-    return null; // Not there (yet): nothing covers it.
+    return false; // Not there (yet): nothing covers it.
   }
-  if (isHidden(blocked)) return null;
+  if (isHidden(blocked)) return false;
   const rect = blocked.getBoundingClientRect();
   const hit = deepElementFromPoint(
     blocked.ownerDocument,
     rect.left + rect.width / 2,
     rect.top + rect.height / 2,
   );
-  if (!hit || composedContains(blocked, hit)) return null;
+  if (!hit || composedContains(blocked, hit)) return false;
   const shared = commonAncestor(el, hit);
-  return shared !== null && !composedContains(shared, blocked) ? overlay : null;
+  return shared !== null && !composedContains(shared, blocked);
 }
 
 function commonAncestor(a: Element, b: Node): Element | null {
