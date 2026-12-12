@@ -50,6 +50,8 @@ export interface BridgeMcpServerOptions {
   readonly profile?: ToolProfile;
   /** Let `session action=launch` grant `eval` (operator's choice, see `eab-mcp --allow-eval`). */
   readonly allowEval?: boolean;
+  /** Tools join the only running app on their own (default true; `eab-mcp --no-auto-connect` turns it off). */
+  readonly autoConnect?: boolean;
   readonly spill?: SpillSink;
 }
 
@@ -68,7 +70,10 @@ export function createBridgeMcpServer(options: BridgeMcpServerOptions = {}): Bri
   const api = options.api ?? { connect, launch, attach, listInstances: () => listInstances() };
   const profile = options.profile ?? 'compact';
   const spill = options.spill ?? new FileSpill();
-  const sessions = new SessionManager(api, { allowEval: options.allowEval ?? false });
+  const sessions = new SessionManager(api, {
+    allowEval: options.allowEval ?? false,
+    autoConnect: options.autoConnect ?? true,
+  });
   const context: ToolContext = { sessions, cursors: new Map() };
   const server = new McpServer(
     { name: 'electron-agent-bridge', version: SERVER_VERSION },

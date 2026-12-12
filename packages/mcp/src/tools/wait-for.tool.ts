@@ -25,7 +25,7 @@ export const waitForTool = defineTool({
     timeoutMs: z.number().optional(),
   },
   async handle(input, { sessions }) {
-    const client = await sessions.current();
+    const client = await sessions.current('observe');
     const result = await client.call('wait.for', {
       condition: input.condition,
       ...(input.target === undefined ? {} : { target: input.target }),

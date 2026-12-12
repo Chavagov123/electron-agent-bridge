@@ -39,7 +39,7 @@ export const ipcTool = defineTool({
     ...compactPaging,
   },
   async handle(input, context) {
-    const client = await context.sessions.current();
+    const client = await context.sessions.current('observe');
     const filters = filtersOf(input);
     const scope = `ipc:${appKey(client.handshake)}:${JSON.stringify(filters)}`;
     const { data, limitations } = await queryPage(context, scope, input, (paging) =>

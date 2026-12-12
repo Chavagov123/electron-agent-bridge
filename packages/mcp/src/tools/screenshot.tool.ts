@@ -27,7 +27,7 @@ export const screenshotTool = defineTool({
     quality: z.number().optional(),
   },
   async handle(input, { sessions }) {
-    const client = await sessions.current();
+    const client = await sessions.current('observe');
     const result = await client.call('screenshot.take', definedOf(input));
     const { mimeType, width, height, base64, path } = result.data;
     const text = `Screenshot ${width}×${height} (${mimeType})${path === undefined ? '' : `, saved to ${path}`}.`;
