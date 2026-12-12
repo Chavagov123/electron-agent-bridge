@@ -2,10 +2,11 @@
  * The agent loop, whatever the model: the model sees the task goal and one driver's tools, calls them
  * until it is done (at most `maxTurns` turns), and the result is checked against the app's real state.
  */
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { AgentTools, Driver, Task } from '../types.js';
+import { answers } from '../answer.js';
 import type { ModelClient, Reply, ToolCall, ToolResult, Turn } from './model.js';
 
 export const SYSTEM =
@@ -22,6 +23,8 @@ export interface LoopOptions {
   readonly maxTurns?: number;
   /** Aborted when the attempt's time runs out: the request in flight is cancelled and the loop stops. */
   readonly signal?: AbortSignal;
+  /** Receives the whole conversation at the end (EAB_BENCH_TRANSCRIPTS). */
+  readonly transcript?: (turns: readonly Turn[]) => void;
 }
 
 export interface LoopResult {
@@ -32,6 +35,8 @@ export interface LoopResult {
   /** Undefined when the server did not report usage. */
   readonly inputTokens: number | undefined;
   readonly outputTokens: number | undefined;
+  /** Of the input tokens, those read from the prompt cache; undefined when not reported. */
+  readonly cachedTokens: number | undefined;
   readonly stop: string;
   readonly answer: string;
 }
@@ -48,12 +53,11 @@ export async function agentLoop(
   model: ModelClient,
   agent: AgentTools,
   goal: string,
-  { maxTurns = MAX_TURNS, signal }: LoopOptions = {},
+  { maxTurns = MAX_TURNS, signal, transcript }: LoopOptions = {},
 ): Promise<LoopResult> {
   const turns: Turn[] = [{ role: 'user', text: goal }];
   let [count, toolCalls, invalidCalls] = [0, 0, 0];
-  let input: number | undefined = 0;
-  let output: number | undefined = 0;
+  const usage: Usage = { input: 0, output: 0, cached: 0 };
   let stop = 'max_turns';
   let answer = '';
   while (count < maxTurns) {
@@ -67,9 +71,7 @@ export async function agentLoop(
       stop = 'time';
       break;
     }
-    // One reply without usage makes the totals unknown, rather than wrong.
-    input = reply.usage && input !== undefined ? input + reply.usage.input : undefined;
-    output = reply.usage && output !== undefined ? output + reply.usage.output : undefined;
+    add(usage, reply.usage);
     turns.push({
       role: 'assistant',
       text: reply.text,
@@ -86,7 +88,32 @@ export async function agentLoop(
     invalidCalls += reply.calls.filter((call) => call.invalid !== undefined).length;
     turns.push({ role: 'tools', results });
   }
-  return { turns: count, toolCalls, invalidCalls, inputTokens: input, outputTokens: output, stop, answer };
+  transcript?.(turns);
+  return {
+    turns: count,
+    toolCalls,
+    invalidCalls,
+    inputTokens: usage.input,
+    outputTokens: usage.output,
+    cachedTokens: usage.cached,
+    stop,
+    answer,
+  };
+}
+
+interface Usage {
+  input: number | undefined;
+  output: number | undefined;
+  cached: number | undefined;
+}
+
+/** Adds a reply's usage; one reply without it makes a total unknown, rather than wrong. */
+function add(total: Usage, usage: Reply['usage']): void {
+  const plus = (sum: number | undefined, value: number | undefined): number | undefined =>
+    sum === undefined || value === undefined ? undefined : sum + value;
+  total.input = plus(total.input, usage?.input);
+  total.output = plus(total.output, usage?.output);
+  total.cached = plus(total.cached, usage?.cached);
 }
 
 /** Runs the calls in order; a call with bad arguments is not run, and gets an error result instead. */
@@ -127,7 +154,14 @@ export async function attempt(
     scratch,
     maxTurns = MAX_TURNS,
     timeLimitMs = TIME_LIMIT_MS,
-  }: { readonly scratch: string; readonly maxTurns?: number; readonly timeLimitMs?: number },
+    transcripts,
+  }: {
+    readonly scratch: string;
+    readonly maxTurns?: number;
+    readonly timeLimitMs?: number;
+    /** A folder to write each attempt's conversation to, for reading why a run went the way it did. */
+    readonly transcripts?: string;
+  },
 ): Promise<Run> {
   mkdirSync(scratch, { recursive: true });
   const userDataDir = mkdtempSync(join(scratch, `llm-${driver.name}-${task.id}-`));
@@ -141,11 +175,15 @@ export async function attempt(
       }, timeLimitMs);
       let loop: LoopResult;
       try {
-        loop = await agentLoop(model, session.agent, task.goal, { maxTurns, signal: timer.signal });
+        loop = await agentLoop(model, session.agent, task.goal, {
+          maxTurns,
+          signal: timer.signal,
+          ...(transcripts === undefined ? {} : { transcript: save(transcripts, task, driver) }),
+        });
       } finally {
         clearTimeout(clock);
       }
-      const answered = task.answer === undefined || loop.answer.toLowerCase().includes(task.answer);
+      const answered = task.answer === undefined || answers(loop.answer, task.answer);
       const verified = task.verify ? await task.verify(session.probe) : true;
       return {
         driver: driver.name,
@@ -167,6 +205,7 @@ export async function attempt(
       invalidCalls: 0,
       inputTokens: 0,
       outputTokens: 0,
+      cachedTokens: 0,
       ms: performance.now() - started,
       stop: 'error',
       answer: '',
@@ -175,4 +214,20 @@ export async function attempt(
   } finally {
     rmSync(userDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
+}
+
+/** Writes a conversation as JSON, without the providers' raw replies. */
+function save(folder: string, task: Task, driver: Driver): (turns: readonly Turn[]) => void {
+  return (turns) => {
+    mkdirSync(folder, { recursive: true });
+    const plain = turns.map((turn) => (turn.role === 'assistant' ? { ...turn, raw: undefined } : turn));
+    const file = join(
+      folder,
+      `${task.id}-${driver.name}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
+    );
+    writeFileSync(
+      file,
+      JSON.stringify({ task: task.id, driver: driver.name, goal: task.goal, turns: plain }, null, 2),
+    );
+  };
 }

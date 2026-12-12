@@ -14,11 +14,21 @@ export function replayModel(
     next(): Promise<Reply> {
       const step = steps[index];
       if (step === undefined) {
-        return Promise.resolve({ text: answer, calls: [], stop: 'end', usage: { input: 10, output: 2 } });
+        return Promise.resolve({
+          text: answer,
+          calls: [],
+          stop: 'end',
+          usage: { input: 10, output: 2, cached: 0 },
+        });
       }
       const call = { id: `call_${index}`, ...step };
       index++;
-      return Promise.resolve({ text: '', calls: [call], stop: 'tools', usage: { input: 10, output: 2 } });
+      return Promise.resolve({
+        text: '',
+        calls: [call],
+        stop: 'tools',
+        usage: { input: 10, output: 2, cached: 0 },
+      });
     },
   };
 }

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterAll, describe, it } from 'vitest';
 
+import { answers } from './answer.js';
 import { ELECTRON, missingApp } from './apps.js';
 import { bridgeDriver } from './drivers/bridge.js';
 import { cdpDriver } from './drivers/cdp.js';
@@ -57,7 +58,7 @@ async function attempt(driver: Driver, task: Task): Promise<Attempt> {
       started = performance.now();
       const answer = await session.run(task, meter);
       const ms = performance.now() - started;
-      const answered = task.answer === undefined || (answer ?? '').toLowerCase().includes(task.answer);
+      const answered = task.answer === undefined || answers(answer ?? '', task.answer);
       const verified = task.verify ? await task.verify(session.probe) : true;
       return {
         driver: driver.name,
