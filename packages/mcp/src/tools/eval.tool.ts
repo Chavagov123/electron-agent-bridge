@@ -6,9 +6,13 @@ import { defineTool } from './tool.js';
 /** Main-process evaluation. Listed only when the app granted the `eval` capability. */
 export const evalTool = defineTool({
   name: 'eval',
+  title: 'Main-process eval',
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   description:
-    'Evaluate a JavaScript expression in the app’s main process (Node + Electron APIs) and return the ' +
-    'result. Available only because the app enabled eval for this session; prefer the other tools.',
+    'Evaluate a JavaScript expression in the app’s main process (Node + Electron APIs, await allowed) and ' +
+    'return the result. Last resort: it can change or break anything, so prefer snapshot/act for pages, app ' +
+    'for windows and menus, state for stores. Listed only because the app enabled eval for this session. ' +
+    'Returns the result type and its JSON value.',
   inputSchema: {
     expression: z.string().min(1).max(10_000).describe('An expression; await is allowed.'),
     timeoutMs: z.number().int().min(0).max(60_000).optional(),
@@ -32,9 +36,12 @@ export const evalTool = defineTool({
 /** Native dialog stubs (needs `eval`: they change how the app behaves). */
 export const dialogsTool = defineTool({
   name: 'dialogs',
+  title: 'Dialog answers',
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   description:
-    'Queue answers for the app’s native dialogs (open/save file pickers, message boxes) so the next ' +
-    'ones return immediately instead of blocking. Restored when the session resets or disconnects.',
+    'Queue answers for the app’s next native dialogs (open/save pickers, message boxes) so they return at once ' +
+    'instead of blocking act; the dialog is never shown. Changes app behaviour until the session resets or ' +
+    'disconnects. Returns how many answers are queued.',
   inputSchema: {
     method: z.enum(['showOpenDialog', 'showSaveDialog', 'showMessageBox']),
     response: z
@@ -43,6 +50,13 @@ export const dialogsTool = defineTool({
         'What the dialog returns, e.g. {"canceled":false,"filePaths":["/tmp/a.txt"]} or {"response":0}.',
       ),
     times: z.number().int().min(1).max(100).optional().describe('How many dialogs to answer; default 1.'),
+  },
+  compactSchema: {
+    method: z.enum(['showOpenDialog', 'showSaveDialog', 'showMessageBox']),
+    response: z
+      .record(z.string(), z.unknown())
+      .describe('What it returns, e.g. {"canceled":false,"filePaths":["/tmp/a"]} or {"response":0}.'),
+    times: z.number().optional().describe('Default 1.'),
   },
   requires: 'eval',
   requiresFeature: 'mainControl',

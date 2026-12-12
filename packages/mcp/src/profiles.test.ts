@@ -13,8 +13,11 @@ import {
 
 afterEach(closeClient);
 
-/** Budget for the compact tool list (JSON of tools/list): about 3k tokens for every v1 tool. */
-const COMPACT_BUDGET_CHARS = 12_000;
+/**
+ * Budget for the compact tool list (JSON of tools/list): about 3.5k tokens for all 14 tools. Raised from
+ * 12k in 1.2 for annotations, when-to-use and return-shape text (TDQS; see docs/tool-quality.md).
+ */
+const COMPACT_BUDGET_CHARS = 14_000;
 
 async function toolListChars(profile: 'compact' | 'full', capabilities: string[] = ['observe']) {
   const client = await connectedClient(
@@ -38,7 +41,9 @@ describe('tool profiles', () => {
     const compact = await toolListChars('compact', ['observe', 'interact', 'eval']);
     const full = await toolListChars('full', ['observe', 'interact', 'eval']);
     expect(compact.names).toHaveLength(14);
-    expect(compact.chars).toBeLessThanOrEqual(COMPACT_BUDGET_CHARS);
+    expect(compact.chars, `compact tool list: ${compact.chars} chars`).toBeLessThanOrEqual(
+      COMPACT_BUDGET_CHARS,
+    );
     expect(full.chars).toBeGreaterThan(compact.chars);
   });
 
@@ -92,6 +97,33 @@ describe('validation', () => {
     const bad = await callText(client, 'act', { actions: [{ type: 'tap' }] });
     expect(bad.isError).toBe(true);
     expect(bad.text).toMatch(/^Error \[INVALID_PARAMS\]: invalid input: actions\.0\.type: /);
+  });
+
+  it('lists a title and behaviour hints for every tool', async () => {
+    const client = await connectedClient(
+      { ...api, connect: () => Promise.resolve(withCapabilities(['observe', 'interact', 'eval'])) },
+      { profile: 'compact' },
+    );
+    await callText(client, 'session', { action: 'connect' });
+    const { tools } = await client.listTools();
+    const readOnly = tools.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name);
+    expect(readOnly).toEqual([
+      'targets',
+      'snapshot',
+      'find',
+      'wait_for',
+      'screenshot',
+      'logs',
+      'network',
+      'ipc',
+    ]);
+    for (const tool of tools) {
+      expect(tool.title, tool.name).toBeTruthy();
+      expect(typeof tool.annotations?.openWorldHint, tool.name).toBe('boolean');
+      if (tool.annotations?.readOnlyHint !== true) {
+        expect(typeof tool.annotations?.destructiveHint, tool.name).toBe('boolean');
+      }
+    }
   });
 
   it('advertises the same fields in both profiles', () => {

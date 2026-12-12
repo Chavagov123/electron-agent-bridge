@@ -3,8 +3,12 @@ import { defineTool } from './tool.js';
 
 export const targetsTool = defineTool({
   name: 'targets',
+  title: 'Pages',
+  annotations: { readOnlyHint: true, openWorldHint: false },
   description:
-    'List the pages (windows, views, webviews) of the connected app, marking hidden ones. Use a name or id as `target` elsewhere; without one, calls use the main page on screen.',
+    'List the pages (windows, views, webviews) of the connected app, marking hidden ones. Use a name or id as ' +
+    '`target` in other tools; without one they use the focused page. Read-only. Returns one line per page: ' +
+    'id, kind, name, title and URL.',
   inputSchema: {},
   async handle(_input, { sessions }) {
     const client = await sessions.current();

@@ -120,12 +120,22 @@ export function createBridgeMcpServer(options: BridgeMcpServerOptions = {}): Bri
   return { server, sessions };
 }
 
+/** Every tool as tools/list would advertise it in this profile, ignoring session gating (for tooling). */
+export function describeTools(profile: ToolProfile): Tool[] {
+  return TOOLS.map((tool) => describeTool(tool, profile));
+}
+
 function describeTool(tool: ToolDefinition, profile: ToolProfile): Tool {
   const shape = profile === 'compact' ? (tool.compactSchema ?? tool.inputSchema) : tool.inputSchema;
+  const schema = z.toJSONSchema(z.object(shape), { target: 'draft-7', io: 'input' });
+  // The compact list drops the $schema URL: the same 50 characters on every tool, and draft 7 is the default.
+  if (profile === 'compact') delete schema.$schema;
   return {
     name: tool.name,
+    title: tool.title,
     description: tool.description,
-    inputSchema: z.toJSONSchema(z.object(shape), { target: 'draft-7', io: 'input' }) as Tool['inputSchema'],
+    annotations: tool.annotations,
+    inputSchema: schema as Tool['inputSchema'],
   };
 }
 

@@ -9,11 +9,15 @@ type WindowInfo = MethodData<'app.info'>['windows'][number];
 
 export const appTool = defineTool({
   name: 'app',
+  title: 'Main process',
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   requiresFeature: 'mainControl',
   description:
-    'The app’s main process: action=info (versions, platform, windows); action=window controls a ' +
-    'window (focus/show/hide/minimize/maximize/restore/close/setBounds); action=menu clicks an ' +
-    'application-menu item by id or label path.',
+    'The app’s main process. action=info (read-only) returns versions, platform and windows; action=window ' +
+    'focuses, shows, hides, minimizes, maximizes, restores, moves or closes a window (close cannot be undone); ' +
+    'action=menu clicks an application-menu item by id or label path and runs whatever it does. For page ' +
+    'content use snapshot and act; for anything else in main, eval. Returns the info, or a one-line ' +
+    'confirmation.',
   inputSchema: {
     action: z.enum(['info', 'window', 'menu']),
     window: z.number().int().optional().describe('Window id (from info) for action=window.'),
@@ -26,6 +30,16 @@ export const appTool = defineTool({
       .optional(),
     menuId: z.string().max(256).optional(),
     menuPath: z.array(z.string().max(256)).min(1).max(10).optional().describe('e.g. ["File", "Open…"]'),
+  },
+  compactSchema: {
+    action: z.enum(['info', 'window', 'menu']),
+    window: z.number().optional().describe('Window id from info.'),
+    windowAction: z
+      .enum(['focus', 'show', 'hide', 'minimize', 'maximize', 'restore', 'close', 'setBounds'])
+      .optional(),
+    bounds: z.looseObject({}).optional().describe('x, y, width, height.'),
+    menuId: z.string().optional(),
+    menuPath: z.array(z.string()).optional().describe('e.g. ["File", "Open…"]'),
   },
   async handle(input, { sessions }) {
     const client = await sessions.current();
