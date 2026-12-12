@@ -116,6 +116,32 @@ describe('SessionManager', () => {
     await expect(new SessionManager(fakeApi().api).current()).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  it('joins the only running app when a tool is called before any connect, never after a close', async () => {
+    const { api, options } = fakeApi();
+    const running = (count: number): ClientApi => ({
+      ...api,
+      listInstances: () =>
+        Array.from({ length: count }, (_, index) => ({
+          handshakePath: `/x/${100 + index}.json`,
+          handshake: { pid: 100 + index } as ReturnType<ClientApi['listInstances']>[number]['handshake'],
+        })),
+    });
+    const one = new SessionManager(running(1));
+    const [first, second] = await Promise.all([one.current(), one.current()]);
+    expect(first).toBe(second);
+    expect(options).toEqual([{ pid: 100 }]);
+
+    await expect(new SessionManager(running(2)).current()).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      hint: expect.stringContaining('2 apps are running') as unknown,
+    });
+
+    const closed = new SessionManager(running(1));
+    closed.close();
+    await expect(closed.current()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(options).toHaveLength(1);
+  });
+
   it('reconnects once when concurrent callers find the connection dropped', async () => {
     const { api, created } = fakeApi();
     const sessions = new SessionManager(api);

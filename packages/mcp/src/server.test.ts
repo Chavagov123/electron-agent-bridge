@@ -63,8 +63,11 @@ describe('MCP server', () => {
     expect((await allowed.listTools()).tools.map((tool) => tool.name)).not.toContain('ipc');
   });
 
-  it('reports a typed error with a hint before connecting', async () => {
+  it('joins the only running app on its own, and reports a typed error with a hint after a close', async () => {
     const client = await connectedClient();
+    expect((await callText(client, 'targets')).isError).toBe(false);
+    expect((await callText(client, 'session', { action: 'status' })).text).toContain('connection open');
+    await callText(client, 'session', { action: 'close' });
     const result = await callText(client, 'snapshot');
     expect(result.isError).toBe(true);
     expect(result.text).toContain('Error [NOT_FOUND]');
