@@ -130,15 +130,77 @@ What changed, and what was measured and left alone:
 
 ## LLM mode
 
-`EAB_BENCH_LLM=1 pnpm bench llm` has Claude (default `claude-haiku-5-5`) do the same tasks through each
-driver's tools:
+`EAB_BENCH_LLM=1 pnpm bench llm` has a model do the same tasks through each driver's tools:
 
 - the bridge's MCP tools;
 - a Playwright tool set in the style of Playwright's MCP server;
 - raw CDP (list pages, evaluate JavaScript, read the console).
 
-It records success, turns, tool calls, and input and output tokens. It is billed and needs credentials
-(`ant auth login`, or `ANTHROPIC_API_KEY`). It has not been run for these results yet.
+The model gets only the task's goal and one driver's tools, and has at most 25 turns. The result is
+checked against the app's real state, as in scripted mode. The run records success, turns, tool calls,
+tool calls with malformed arguments, input and output tokens, and time. It has not been run for these
+results yet.
+
+### Any model
+
+The bridge itself is an MCP server: any agent that speaks MCP can use it, whatever model drives it. Only
+this benchmark needs to call a model, and it works with any of them:
+
+- **Claude** (the default, `claude-haiku-5-5`) through Anthropic's API.
+- **Any server that speaks the OpenAI-compatible Chat Completions protocol.** That covers cloud APIs
+  (OpenAI, Azure OpenAI, Gemini, Mistral, Groq, Together, DeepSeek, OpenRouter) and local servers for
+  open-source models (Ollama, vLLM, LM Studio, llama.cpp).
+
+```sh
+# Claude (`ant auth login`, or ANTHROPIC_API_KEY)
+EAB_BENCH_LLM=1 pnpm bench llm
+
+# A local open-source model: free, no key (install Ollama and pull a tool-calling model first)
+EAB_BENCH_LLM=1 EAB_BENCH_PRESET=ollama EAB_BENCH_MODEL=qwen2.5:3b pnpm bench llm
+
+# A cloud model (the key goes in the preset's variable, here OPENAI_API_KEY)
+EAB_BENCH_LLM=1 EAB_BENCH_PRESET=openai EAB_BENCH_MODEL=<model> pnpm bench llm
+
+# Any other compatible server
+EAB_BENCH_LLM=1 EAB_BENCH_PROVIDER=openai-compatible EAB_BENCH_BASE_URL=http://gpu-box:8000/v1 \
+  EAB_BENCH_MODEL=<model> pnpm bench llm
+```
+
+| Variable | Meaning |
+|---|---|
+| `EAB_BENCH_PROVIDER` | `anthropic` (default) or `openai-compatible` |
+| `EAB_BENCH_PRESET` | `openai`, `azure`, `gemini`, `mistral`, `groq`, `together`, `deepseek`, `openrouter`, `ollama`, `vllm`, `lmstudio`, `llamacpp` (sets the URL, key variable and schema mode) |
+| `EAB_BENCH_MODEL` | The model id (required for `openai-compatible`) |
+| `EAB_BENCH_BASE_URL` | The server's base URL; overrides the preset (required for `azure`) |
+| `EAB_BENCH_API_KEY_ENV` | The variable that holds the key; overrides the preset |
+| `EAB_BENCH_HEADERS` | Extra headers as JSON |
+| `EAB_BENCH_TOOL_MODE` | `native` (function calling, the default) or `prompted` (tools described in the prompt, for models served without function calling) |
+| `EAB_BENCH_SCHEMA` | `full`, or `basic` to drop schema keywords that stricter providers and small models reject |
+| `EAB_BENCH_BODY` | Extra request fields as JSON, e.g. `{"reasoning_effort":"none"}` to turn off thinking (Ollama loses `qwen3`'s tool calls when thinking is on) |
+| `EAB_BENCH_MAX_TOKENS` | Output cap per reply (default 8192; 1024 for local presets, whose context is often small) |
+| `EAB_BENCH_LLM_TIME_LIMIT_S` | Time per attempt, default 300. A run that hits it is recorded as failed with stop `time` |
+| `EAB_BENCH_TRANSCRIPTS` | `1` keeps each attempt's conversation in `e2e/bench/results/transcripts` (they hold page text), to see why a run went the way it did |
+
+Narrow a run with `EAB_BENCH_LLM_REPS=1 EAB_BENCH_TASKS=form EAB_BENCH_DRIVERS=bridge`.
+
+Answers are matched as whole values: `59.00` passes in "costs $59.00" but not in "3059.00". Input tokens
+include those the provider served from its prompt cache, shown in their own column: the tool list and
+system prompt are the same on every turn, and cached tokens cost a fraction of the rest. The Claude
+adapter marks the tool list for caching, as agent hosts do; OpenAI caches long prompts on its own.
+
+- **Keys** are read from the environment only. They are never logged or written to results, which record
+  the provider, model, server host, and tool and schema modes.
+- **Errors:** a missing model, URL or key fails at once with a clear message.
+- **Cost:** cloud models are billed. Try one task and one run first to see the cost per run.
+- **What the numbers mean:**
+  - Results depend on the model, so compare drivers with the same model.
+  - Small local models may need `prompted` mode, and `prompted` results are not directly comparable with
+    `native` ones.
+  - Tokens show as "n/a" when the server doesn't report usage.
+
+`pnpm bench replay` runs the loop with a replay model instead of a real one: fixed tool calls for the
+form task through all three drivers. It is free, and checks that the loop, the tool surfaces and the
+checks work before you pay for a real model.
 
 ## Local task packs (apps installed on this machine)
 
