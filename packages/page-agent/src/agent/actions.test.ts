@@ -148,6 +148,62 @@ describe('actionTarget', () => {
   });
 });
 
+describe('blockingOverlay', () => {
+  /** Save is covered by the popup's shade; Later (in the popup) and Close (in the page) are clickable. */
+  function popupPage(popupAttributes = '', saveCovered = true): void {
+    setPage(`<div id="app"><button id="save">Save</button><button id="close">Close</button></div>
+      <form hidden><button>Save</button></form>
+      <div id="popup" ${popupAttributes}><div id="shade"></div><button id="later">Later</button></div>`);
+    const at = (id: string) => document.getElementById(id)!;
+    const boxes: Record<string, { x: number; y: number; width: number; height: number }> = {
+      save: { x: 10, y: 20, width: 100, height: 30 },
+      later: { x: 300, y: 200, width: 100, height: 30 },
+      close: { x: 500, y: 20, width: 100, height: 30 },
+    };
+    for (const [id, box] of Object.entries(boxes)) {
+      vi.spyOn(at(id), 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect(box));
+    }
+    vi.spyOn(document, 'elementFromPoint').mockImplementation((x) => {
+      if (x < 200) return saveCovered ? at('shade') : at('save');
+      return x < 450 ? at('later') : at('close');
+    });
+  }
+  // By role and name, as an agent asks: the hidden Save in another form must not make it ambiguous.
+  const save = { role: 'button', name: 'Save', exact: true };
+  const later = { role: 'button', name: 'Later' };
+  const close = { role: 'button', name: 'Close' };
+
+  it('returns a dismiss button in the popup that covers the element, never one elsewhere on the page', async () => {
+    popupPage();
+    expect(value(await agent.blockingOverlay(save, later))).toMatchObject({ name: 'Later', x: 350 });
+    expect(value(await agent.blockingOverlay(save, close))).toBeNull();
+  });
+
+  it('returns nothing while the element is not covered, or not there (yet)', async () => {
+    popupPage('', false);
+    expect(value(await agent.blockingOverlay(save, later))).toBeNull();
+    expect(value(await agent.blockingOverlay({ css: '#missing' }, later))).toBeNull();
+  });
+
+  it('returns a dismiss button in an open modal, which hides the page behind it', async () => {
+    popupPage('role="dialog" aria-modal="true"', false);
+    expect(value(await agent.blockingOverlay({ css: '#save' }, later))).toMatchObject({ name: 'Later' });
+  });
+
+  it('leaves alone the modal the element is in, or may yet render in', async () => {
+    popupPage('role="dialog" aria-modal="true"', false);
+    document.getElementById('popup')!.insertAdjacentHTML('beforeend', '<input id="inside">');
+    expect(value(await agent.blockingOverlay({ css: '#inside' }, later))).toBeNull();
+    expect(value(await agent.blockingOverlay({ css: '#missing' }, later))).toBeNull();
+  });
+
+  it('takes the first match that blocks the element when the dismiss locator matches several', async () => {
+    popupPage();
+    document.getElementById('later')!.textContent = 'Close';
+    expect(value(await agent.blockingOverlay(save, close))).toMatchObject({ name: 'Close', x: 350 });
+  });
+});
+
 describe('element predicates', () => {
   it('knows what is disabled and editable', () => {
     setPage(`
@@ -257,6 +313,86 @@ describe('observations and conditions', () => {
     const capped = value(await agent.quiet(50, 60));
     clearInterval(timer);
     expect(capped).toBeGreaterThanOrEqual(55);
+  });
+
+  it('does not wait out a script-driven animation, but waits for other changes during it', async () => {
+    setPage('<div id="bar"></div><div id="list"></div>');
+    const bar = document.getElementById('bar')!;
+    let width = 0;
+    const animation = setInterval(() => {
+      bar.style.width = `${String(++width)}px`;
+    }, 2);
+    try {
+      expect(value(await agent.quiet(30, 400))).toBeLessThan(200);
+      // A new element appearing during the animation still resets the wait.
+      const list = document.getElementById('list')!;
+      const adding = setInterval(() => {
+        list.append('x');
+      }, 5);
+      const waited = agent.quiet(30, 400);
+      setTimeout(() => {
+        clearInterval(adding);
+      }, 120);
+      expect(value(await waited)).toBeGreaterThanOrEqual(120);
+    } finally {
+      clearInterval(animation);
+    }
+  });
+
+  it('waits out a script-driven fade (opacity), which shows or hides an element', async () => {
+    setPage('<div id="popup"></div>');
+    const popup = document.getElementById('popup')!;
+    let opacity = 1;
+    const fading = setInterval(() => {
+      opacity = Math.max(0, opacity - 0.01);
+      popup.style.opacity = String(opacity);
+    }, 2);
+    try {
+      expect(value(await agent.quiet(30, 150))).toBeGreaterThanOrEqual(145);
+    } finally {
+      clearInterval(fading);
+    }
+  });
+
+  it('waits out a drawer sliding in, but not other elements moving', async () => {
+    setPage('<div id="drawer" style="position: fixed"></div><div id="track"></div>');
+    const slide = async (id: string): Promise<number> => {
+      const el = document.getElementById(id)!;
+      let left = 300;
+      // jsdom has no layout: the box follows the inline left.
+      vi.spyOn(el, 'getBoundingClientRect').mockImplementation(() =>
+        DOMRect.fromRect({ x: left, y: 0, width: 200, height: 100 }),
+      );
+      const moving = setInterval(() => {
+        left = Math.max(0, left - 2);
+        el.style.left = `${String(left)}px`;
+      }, 2);
+      const sliding = new Promise((resolve) => setTimeout(resolve, 200));
+      try {
+        return value(await agent.quiet(30, 1000));
+      } finally {
+        await sliding;
+        clearInterval(moving);
+      }
+    };
+    expect(await slide('drawer')).toBeGreaterThanOrEqual(150);
+    expect(await slide('track')).toBeLessThan(150);
+  });
+
+  it('reads what shows an element without writing to another element (strict CSP)', async () => {
+    setPage('<div id="popup"></div>');
+    const popup = document.getElementById('popup')!;
+    const writes = vi.spyOn(Element.prototype, 'setAttribute');
+    const changing = setInterval(() => {
+      popup.style.width = `${String(Math.random())}px`;
+    }, 2);
+    try {
+      await agent.quiet(10, 60);
+      expect(writes.mock.contexts.filter((element) => element !== popup)).toEqual([]);
+    } finally {
+      clearInterval(changing);
+      writes.mockRestore();
+    }
   });
 
   it('waits longer while focus is in a field that shows suggestions after a debounce', async () => {

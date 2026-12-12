@@ -103,6 +103,9 @@ const BUILT_IN = {
     loopDelay
       ? { p99: Math.max(0, loopDelay.percentile(99) / 1e6 - 10), max: Math.max(0, loopDelay.max / 1e6 - 10) }
       : null,
+  // CPU time of every process of the app so far (main, renderers, GPU, utility), in ms: idle cost (NFR4).
+  'cpu-usage': () =>
+    app.getAppMetrics().reduce((total, metric) => total + (metric.cpu.cumulativeCPUUsage ?? 0) * 1000, 0),
 };
 
 async function runCommand(handlers, command, socket) {

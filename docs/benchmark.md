@@ -80,10 +80,44 @@ Scripted mode, on Electron 45, Windows x64. Each task ran 5 times on each driver
 - **Time.**
   - Raw CDP is fastest because it skips everything that makes an action trustworthy. It sends no
     trusted input, does no actionability checks, and doesn't wait for the page to settle.
-  - The bridge's `act` costs about 0.5 s. It takes a full snapshot before acting, and waits for the page
-    to settle and computes a delta afterwards. That overhead is the first target of the runtime work.
+  - The bridge's `act` on the form costs about 0.5 s for six steps. Almost all of it is settling: after
+    each step the bridge waits for 50 ms without DOM changes. The snapshot before acting (14 ms on the
+    5,000-element page, about 1 ms when cached), the delta after it, locating and input (2–20 ms per
+    step) are small. See "Where an action's time goes" below.
 - **App launch** (not included in task time) is slower with the bridge: about 0.8 s against 0.3 s for
   fixtures. That is the time to start the runtime and connect.
+
+## Where an action's time goes
+
+Measured on Electron 45, Windows, with timing added around each phase of `act` (not kept in the code):
+
+| Phase | On the 5,000-element fixture | On the production app |
+|---|---|---|
+| Snapshot before acting | 14 ms (about 1 ms when nothing changed) | 245–320 ms on a new screen, 1 ms after |
+| Locate, wait for actionability, input | click 2 ms, fill 18 ms, key press 1–4 ms, drag about 50 ms | 30–300 ms |
+| Settle after each step | 50 ms of quiet (the floor) | 50–520 ms |
+| Delta after the act | under 10 ms | 2–30 ms |
+
+What changed, and what was measured and left alone:
+
+- **Settling ignores script-driven animations** (changed). A toast's progress bar rewrote its `style`
+  every 10 ms (151 times in 1.5 s), so the page was never quiet and the step after Save waited the full
+  500 ms cap. An element's first few `style` changes still count; later ones do not, unless they show or
+  hide it (a fade is still waited for). The step after Save now settles in about 240 ms.
+- **Popups that block a step** (changed): `act` takes `dismiss`, and a covered step clicks the popup
+  away at the first look instead of waiting out its timeout. Only a button in what covers the element
+  (or in an open modal) is clicked, and the step waits until the popup has gone. Adding an item went
+  from 9.8 s to 5.0 s.
+- **Reusing the snapshot taken before acting:** not done. It is already cached and costs about 1 ms
+  when nothing changed.
+- **A cache of located elements, and batching key and drag events:** not done. Locating and input take
+  a few milliseconds per step.
+- **Console floods:** not changed. A CPU profile of the main process during three 8,000-line bursts
+  shows about 65 ms in the bridge's JavaScript in total. Most of the remaining delay is Electron
+  delivering the CDP events (ADR-0010), which the bridge cannot avoid with the in-process debugger.
+- **Idle cost:** with a client connected after a snapshot and a logs query, the app's CPU while idle is
+  within noise of the app alone (about 15–22 ms per second, all processes). The perf spec now measures
+  this and writes its numbers to `e2e/.perf/`, which the nightly run uploads.
 
 ## Caveats
 
@@ -159,9 +193,9 @@ The one raw-CDP miss was a launch that never reached the logged-in screen, not a
   JavaScript clicks (it needed trusted `Input.dispatchMouseEvent`), and the grid's item field kept a
   value only when focused before and blurred after it was set; otherwise the app reported "Please enter
   item name".
-- **Random popups:** a promotional popup and a first-use tip appeared over buttons at random. The bridge
-  refused to click and reported `OCCLUDED … covered by button "Try Now"`; the script dismissed the popup
-  and ran the act again. Playwright waited until it timed out, unless an overlay handler was registered.
+- **Random popups:** a promotional popup and a first-use tip appeared over buttons at random. Without
+  `dismiss`, the bridge refused to click and reported `OCCLUDED … covered by button "Try Now"`; with
+  `dismiss: [{ role: 'button', name: 'Remind Later' }]` it clicked the popup away and went on. Playwright waited until it timed out, unless an overlay handler was registered.
   A JavaScript click went straight through.
 - **Ambiguous names:** "Opening balance" also matches "Opening balance as of date". The bridge reported
   `AMBIGUOUS: 2 elements match` instead of guessing; `exact: true` fixed it.
@@ -170,9 +204,21 @@ The one raw-CDP miss was a launch that never reached the logged-in screen, not a
   clicks again.
 - **A blocking dialog window:** the app opened a separate dialog window through
   `ipcRenderer.sendSync`. The bridge named the blocked call and pointed to the dialog's own target.
-- **Time:** adding an item took the bridge about 10 s against Playwright's 5 s: most of that is the
-  bridge's per-`act` overhead (a full snapshot before acting, a settle wait after) and the retry after
-  the popup. On the other form tasks the bridge was as fast as Playwright or faster.
+- **Time:** adding an item first took the bridge about 10 s against Playwright's 5 s. The difference
+  was the popup: the bridge waited up to the step timeout (5 s) for a covered button to clear before
+  reporting `OCCLUDED`, then the script dismissed the popup and ran the act again, while Playwright's
+  overlay handler dismissed it as soon as it appeared. `act` now takes `dismiss` (locators of popups to
+  click away when they block a step). With it, the bridge was as fast as or faster than Playwright on all
+  five tasks (3 runs each, sum of p50):
+
+  | Task | bridge | playwright |
+  |---|---|---|
+  | version | 0.8 s | 4.3 s |
+  | add item | 5.0 s (was 9.8 s) | 5.0 s |
+  | sale | 4.5 s | 4.9 s |
+  | party | 5.2 s | 5.7 s |
+  | expense | 5.3 s | 6.0 s |
+  | **total** | **20.6 s** | **26.0 s** |
 - **Bugs the benchmark found, now fixed:**
   - A masked phone field reformatted what was typed. `fill` used to report success even though the field
     had kept its old value. It now keeps the field's own formatting, or fails with a hint.

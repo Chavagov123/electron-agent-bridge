@@ -1,6 +1,7 @@
 import {
   BridgeError,
   LIMITATION_CODES,
+  MAX_DISMISSALS_PER_STEP,
   type Action,
   type ActionType,
   type Limitation,
@@ -24,9 +25,16 @@ export interface StepContext {
   readonly notes: Limitation[];
   /** Elements this step acted on, filled in as they are located (bounded by the step's locators). */
   readonly resolved?: ResolvedElement[];
+  /** Overlays to click away when they block this step's element (`action.run` `dismiss`). */
+  readonly dismiss?: readonly Locator[];
+  /** Overlays this step clicked away, filled in as it does. */
+  readonly dismissed?: ResolvedElement[];
 }
 
 const CLICKABLE: Requirements = { enabled: true, hitTest: true };
+/** After clicking an overlay away: how long to wait for it to go (popups fade out), checked every 50 ms. */
+const DISMISS_GONE_MS = 1_000;
+const DISMISS_POLL_MS = 50;
 const FOCUSABLE: Requirements = { enabled: true, hitTest: false };
 const VISIBLE: Requirements = { enabled: false, hitTest: false };
 /** File inputs are usually hidden behind a styled label; files are set through CDP, not input. */
@@ -89,6 +97,7 @@ async function locate(
     locator,
     requirements,
     deadline: context.deadline,
+    onBlocked: () => dismissOverlay(locator, context),
   });
   context.resolved?.push({ ref: target.ref, role: target.role, name: target.name });
   if (target.healed && locator.ref !== undefined) {
@@ -98,6 +107,42 @@ async function locate(
     });
   }
   return target;
+}
+
+/**
+ * While a step's element is blocked: click the first of the step's `dismiss` locators that can be
+ * clicked right now and belongs to what blocks it (the popup over it, an open modal), then wait until it
+ * has gone. `true` if one was clicked. A popup that keeps coming back is clicked away at most
+ * {@link MAX_DISMISSALS_PER_STEP} times per step.
+ */
+async function dismissOverlay(target: Locator, context: StepContext): Promise<boolean> {
+  const { dismiss, dismissed } = context;
+  if (dismiss === undefined || dismiss.length === 0) return false;
+  if ((dismissed?.length ?? 0) >= MAX_DISMISSALS_PER_STEP) return false;
+  for (const locator of dismiss) {
+    const overlay = await context.client
+      .invoke<ActionTarget | null>('blockingOverlay', [target, locator])
+      .catch(() => null);
+    if (overlay === null) continue; // Not there, not clickable, or not what blocks the element.
+    await context.input.click(overlay);
+    dismissed?.push({ ref: overlay.ref, role: overlay.role, name: overlay.name });
+    await whileShown(overlay.ref, context);
+    return true;
+  }
+  return false;
+}
+
+/** Wait (bounded) until a clicked-away overlay is removed or hidden, so it is not clicked again as it fades. */
+async function whileShown(ref: string, context: StepContext): Promise<void> {
+  const until = Math.min(context.deadline, context.clock.now() + DISMISS_GONE_MS);
+  while (context.clock.now() < until) {
+    try {
+      await context.client.invoke<ActionTarget>('actionTarget', [{ ref }, VISIBLE]);
+    } catch {
+      return; // Gone or hidden.
+    }
+    await context.clock.sleep(DISMISS_POLL_MS);
+  }
 }
 
 async function click(
