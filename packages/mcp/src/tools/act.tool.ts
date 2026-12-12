@@ -1,4 +1,4 @@
-import { ActionSchema, type MethodData, type Observations } from '@electron-agent-bridge/core';
+import { ActionSchema, LocatorSchema, type MethodData, type Observations } from '@electron-agent-bridge/core';
 import { z } from 'zod';
 
 import { renderLimitations, untrusted } from '../render/text.js';
@@ -28,12 +28,23 @@ export const actTool = defineTool({
       .optional()
       .describe('Per-step wait for actionability (default 5000).'),
     continueOnError: z.boolean().optional(),
+    dismiss: z
+      .array(LocatorSchema)
+      .max(5)
+      .optional()
+      .describe(
+        'Popups to click away when they cover or hide the element of a step, e.g. a "Later" or "Close" button.',
+      ),
   },
   compactSchema: {
     target: CompactTarget,
     actions: z.array(CompactStep).describe('Steps, in order.'),
     timeoutMs: z.number().optional(),
     continueOnError: z.boolean().optional(),
+    dismiss: z
+      .array(z.looseObject({}))
+      .optional()
+      .describe('Locators of popups to click away if they block a step.'),
   },
   async handle(input, { sessions, cursors }) {
     const client = await sessions.current();
@@ -42,12 +53,18 @@ export const actTool = defineTool({
       ...(input.target === undefined ? {} : { target: input.target }),
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
       ...(input.continueOnError === undefined ? {} : { continueOnError: input.continueOnError }),
+      ...(input.dismiss === undefined ? {} : { dismiss: input.dismiss }),
     });
     const { data } = result;
     // The next `snapshot changesOnly` of this page continues from after the actions.
     if (data.cursor !== undefined)
       cursors.set(cursorKey(appKey(client.handshake), { target: input.target }), data.cursor);
-    return [renderSteps(data.steps), renderObservations(data.observations), renderDelta(data.delta)]
+    return [
+      renderSteps(data.steps),
+      renderDismissed(data.steps),
+      renderObservations(data.observations),
+      renderDelta(data.delta),
+    ]
       .filter((part) => part !== '')
       .join('\n\n')
       .concat(renderLimitations(result.limitations));
@@ -58,12 +75,26 @@ function renderSteps(steps: MethodData<'action.run'>['steps']): string {
   return steps
     .map((step, index) => {
       const timing = `${step.timings.actionMs} ms, settled ${step.timings.settleMs} ms`;
-      if (step.ok) return `${index + 1}. ✓ ${step.type} (${timing})`;
+      // Said on failures too: the agent must know the bridge already clicked page buttons.
+      const count = step.dismissed?.length ?? 0;
+      const away = count === 0 ? '' : `clicked ${count} popup${count === 1 ? '' : 's'} away first`;
+      if (step.ok) return `${index + 1}. ✓ ${step.type} (${timing}${away === '' ? '' : `; ${away}`})`;
       const error = step.error;
       const hint = error?.hint === undefined ? '' : `\n   Hint: ${error.hint}`;
-      return `${index + 1}. ✗ ${step.type}: [${error?.code ?? 'INTERNAL'}] ${error?.message ?? 'failed'}${hint}`;
+      const what = `[${error?.code ?? 'INTERNAL'}] ${error?.message ?? 'failed'}`;
+      return `${index + 1}. ✗ ${step.type}${away === '' ? '' : ` (${away})`}: ${what}${hint}`;
     })
     .join('\n');
+}
+
+/** Which popups the steps clicked away. Their names come from the page: untrusted. */
+function renderDismissed(steps: MethodData<'action.run'>['steps']): string {
+  const lines = steps.flatMap((step, index) =>
+    (step.dismissed ?? []).map(
+      (el) => `step ${index + 1}: ${el.role} ${JSON.stringify(el.name)} [${el.ref}]`,
+    ),
+  );
+  return lines.length === 0 ? '' : `Clicked away:\n${untrusted(lines.join('\n'))}`;
 }
 
 /** The app’s reaction. Dialog names, toast text and errors come from the page: untrusted. */

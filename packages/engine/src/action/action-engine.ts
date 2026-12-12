@@ -74,7 +74,7 @@ export class ActionEngine {
     await observer.start();
     const notes: Limitation[] = [];
     const steps = await this.#steps(client, observer, params, notes);
-    await this.#deps.recorder?.noteAgentRun(target.id, client, params.actions, steps);
+    await this.#deps.recorder?.noteAgentRun(target.id, client, params, steps);
     // Every step sampled the page after settling: nothing new to read before reporting.
     const observations = await observer.finish({ sampled: steps.length > 0 });
     const after = before === undefined ? undefined : await finalDelta(client, before.cursor, notes);
@@ -99,8 +99,18 @@ export class ActionEngine {
       const deadline = started + (params.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS);
       let error: BridgeError | undefined;
       const resolved: ResolvedElement[] = [];
+      const dismissed: ResolvedElement[] = [];
       try {
-        await performStep(action, { client, input, clock, deadline, notes, resolved });
+        await performStep(action, {
+          client,
+          input,
+          clock,
+          deadline,
+          notes,
+          resolved,
+          dismissed,
+          ...(params.dismiss === undefined ? {} : { dismiss: params.dismiss }),
+        });
       } catch (failure) {
         error = BridgeError.from(failure);
       }
@@ -110,7 +120,8 @@ export class ActionEngine {
       const settleMs = settled?.ms ?? 0;
       if (settled === undefined) await observer.sample();
       else observer.record(settled.live);
-      results.push(withResolved(stepResult(action.type, actionMs, settleMs, error), resolved));
+      const result = withResolved(stepResult(action.type, actionMs, settleMs, error), resolved);
+      results.push(dismissed.length === 0 ? result : { ...result, dismissed });
       if (error && params.continueOnError !== true) break;
     }
     return results;

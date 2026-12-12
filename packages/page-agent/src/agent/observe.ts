@@ -35,16 +35,51 @@ export function liveState(doc: Document, refs: RefTable): LiveState {
 }
 
 /**
+ * Style changes an element may make before it counts as animating: script-driven animations (a toast's
+ * progress bar, a carousel) rewrite one element's `style` every frame, so the page is never quiet.
+ */
+const ANIMATING_AFTER = 3;
+
+/**
  * Resolves once the DOM has been quiet for `idleMs` (no mutations), or after `capMs` at the latest.
  * Returns the time waited. Lets the page react to an action before its effects are reported.
+ *
+ * An element whose `style` keeps changing is animating from script: after its first few changes (which
+ * still count, so a dialog shown with `style` is waited for), its further `style` changes do not, unless
+ * they show or hide it: display, visibility or opacity (a popup fading in or out), or whether it has a
+ * size and is in the viewport (a panel growing from no height). A dialog or fixed-position element (a
+ * drawer or sheet sliding in) counts while its box still moves or resizes.
  */
 export function quiet(win: Window, idleMs: number, capMs: number): Promise<number> {
   const started = win.performance.now();
   let last = started;
-  const observer = new MutationObserver(() => {
-    last = win.performance.now();
+  const styleChanges = new WeakMap<Node, number>();
+  const shown = new WeakMap<Node, string>();
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === 'attributes' && record.attributeName === 'style') {
+        const count = (styleChanges.get(record.target) ?? 0) + 1;
+        styleChanges.set(record.target, count);
+        // Read from the rendered element, not by parsing the attribute: no element is written to, which a
+        // strict Content-Security-Policy could refuse.
+        // Only from the last change that counts anyway: reading layout on every change costs a reflow.
+        if (count >= ANIMATING_AFTER) {
+          const now = shownState(win, record.target as Element);
+          const before = shown.get(record.target);
+          shown.set(record.target, now);
+          if (count > ANIMATING_AFTER && before === now) continue;
+        }
+      }
+      last = win.performance.now();
+    }
   });
-  observer.observe(win.document, { subtree: true, childList: true, attributes: true, characterData: true });
+  observer.observe(win.document, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeOldValue: true,
+    characterData: true,
+  });
   return new Promise((resolve) => {
     const tick = (): void => {
       const now = win.performance.now();
@@ -57,6 +92,25 @@ export function quiet(win: Window, idleMs: number, capMs: number): Promise<numbe
     };
     win.setTimeout(tick, Math.min(idleMs, 25));
   });
+}
+
+/**
+ * What shows or hides an element: display, visibility, opacity, and whether it has a size in view. For a
+ * dialog or fixed-position element, also its box, since it is usually moved or sized into view.
+ */
+function shownState(win: Window, el: Element): string {
+  const style = win.getComputedStyle(el);
+  const rect = el.getBoundingClientRect();
+  const inView =
+    rect.width > 0 &&
+    rect.height > 0 &&
+    rect.right > 0 &&
+    rect.bottom > 0 &&
+    rect.left < win.innerWidth &&
+    rect.top < win.innerHeight;
+  const shown = `${style.display}|${style.visibility}|${style.opacity}|${String(inView)}`;
+  if (style.position !== 'fixed' && !el.matches(DIALOGS)) return shown;
+  return `${shown}|${String(rect.left)},${String(rect.top)},${String(rect.width)},${String(rect.height)}`;
 }
 
 /** Fields whose suggestions (autocomplete, comboboxes) appear only after a debounce. */

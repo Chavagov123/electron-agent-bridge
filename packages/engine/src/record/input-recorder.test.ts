@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ActionEngine } from '../action/action-engine.js';
 import { AgentPool } from '../page/agent-pool.js';
+import { PageAgentClient } from '../page/page-agent-client.js';
 import { agentWith, bundle, targetInfo } from '../testing/action-fixtures.js';
 import { FakeAgentPage } from '../testing/fake-agent-page.js';
 import { FakeClock } from '../testing/fake-clock.js';
@@ -168,6 +169,40 @@ describe('InputRecorder', () => {
     ]);
     binding(page, click('Mine'));
     expect(recorder.query().items.at(-1)?.source).toBe('user');
+  });
+
+  it('records the agent’s own dismiss locators with the step they unblocked, never a nameless one', async () => {
+    const { page, recorder } = setup();
+    await recorder.start();
+    const client = new PageAgentClient(page, bundle);
+    type Step = Parameters<InputRecorder['noteAgentRun']>[3][number];
+    const clicked = (...dismissed: { ref: string; role: string; name: string }[]): Step =>
+      ({
+        ok: true,
+        resolved: [{ ref: 'e7', role: 'button', name: 'Save' }],
+        dismissed,
+      }) as unknown as Step;
+    const later = { role: 'button', name: 'Later' };
+    const click = { type: 'click', locator: { ref: 'e7' } } as const;
+    // By role and name: kept as the agent wrote it, once.
+    await recorder.noteAgentRun('wc1', client, { actions: [click], dismiss: [later] }, [
+      clicked({ ref: 'e9', ...later }, { ref: 'e9', ...later }),
+    ]);
+    // By ref: the clicked element's stable locator; a nameless × is left out.
+    await recorder.noteAgentRun('wc1', client, { actions: [click], dismiss: [{ ref: 'e9' }] }, [
+      clicked({ ref: 'e9', ...later }),
+    ]);
+    await recorder.noteAgentRun('wc1', client, { actions: [click], dismiss: [{ ref: 'e4' }] }, [
+      clicked({ ref: 'e4', role: 'button', name: '' }),
+    ]);
+    // Nothing clicked away: nothing to replay.
+    await recorder.noteAgentRun('wc1', client, { actions: [click], dismiss: [later] }, [clicked()]);
+    expect(recorder.query().items.map(({ dismiss }) => dismiss)).toEqual([
+      [later],
+      [{ role: 'button', name: 'stable-e9', exact: true }],
+      undefined,
+      undefined,
+    ]);
   });
 
   it('falls back to role and name, or text for a generic clickable, when the page cannot say', async () => {

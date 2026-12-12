@@ -38,6 +38,13 @@ jobs:
         run: xvfb-run -a --server-args="-screen 0 1280x800x24" pnpm run test:e2e
       - if: runner.os != 'Linux'
         run: pnpm run test:e2e
+      # The perf spec's numbers (snapshots, action, floods, idle CPU), to compare nights.
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-electron-${{ matrix.electron }}-${{ matrix.os }}
+          path: e2e/.perf/
+          if-no-files-found: ignore
 
   published:
     # What users install: the `latest` packages from npm in a fresh project, with a tiny app.

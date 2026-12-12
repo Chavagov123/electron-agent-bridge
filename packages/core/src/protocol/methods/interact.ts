@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { ActionSchema, ObservationsSchema, StepResultSchema } from '../../model/action.js';
-import { TargetSelectorSchema } from '../../model/locator.js';
+import { LocatorSchema, TargetSelectorSchema } from '../../model/locator.js';
 import { WaitConditionSchema } from '../../model/wait.js';
 import type { MethodDef } from '../method-def.js';
 
@@ -15,6 +15,12 @@ export const interactMethods = {
       /** Per-step timeout for actionability (visible, enabled, stable, hit-testable). */
       timeoutMs: z.number().int().min(0).max(120_000).optional(),
       continueOnError: z.boolean().optional(),
+      /**
+       * Since protocol 1.2: overlays to click away when they block a step (a popup over its element, a
+       * banner that hides the page): while a step waits for its element, the first of these that can be
+       * clicked is clicked, and the step goes on. Older runtimes ignore it.
+       */
+      dismiss: z.array(LocatorSchema).max(5).optional(),
       /** Include a snapshot delta of what changed. Default true. */
       delta: z.boolean().optional(),
     }),

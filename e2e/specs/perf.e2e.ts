@@ -1,5 +1,6 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { connect, type BridgeClient } from '@electron-agent-bridge/client';
 import { handshakeFileName } from '@electron-agent-bridge/core';
@@ -9,6 +10,21 @@ import { selectedVersions } from '../harness/electron-versions.js';
 import { isolatedEndpoint, type IsolatedEndpoint } from '../harness/endpoint-env.js';
 import { launchFixture, type LaunchedFixture } from '../harness/launch-fixture.js';
 import { waitFor } from '../harness/wait.js';
+
+/** Each run's numbers, by Electron version, for comparing runs (nightly uploads them). Git ignores it. */
+const PERF_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '.perf');
+/** Quiet spell over which idle CPU is measured. */
+const IDLE_MS = 5_000;
+
+function record(electron: string, part: string, numbers: Record<string, unknown>): void {
+  mkdirSync(PERF_DIR, { recursive: true });
+  const file = join(PERF_DIR, `electron-${electron}.json`);
+  const previous = existsSync(file)
+    ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)
+    : {};
+  const next = { ...previous, [part]: numbers, at: new Date().toISOString() };
+  writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
+}
 
 /**
  * Snapshot performance on a ~5000-element page (NFR4), measured end to end from the client: socket,
@@ -91,6 +107,7 @@ describe.each(selectedVersions())('snapshot performance on Electron %s', (electr
       deltaP95: Math.round(p95(delta)),
     };
     process.stdout.write(`[perf] Electron ${electron}: ${JSON.stringify(report)}\n`);
+    record(electron, 'snapshots', report);
     // Local runs gate on the budgets; shared CI runners only record, with a guard against
     // gross regressions.
     const slack = process.env['CI'] === 'true' ? 4 : 1;
@@ -138,13 +155,49 @@ describe.each(selectedVersions())('snapshot performance on Electron %s', (electr
       logsOff: await flood('app-logs', 'burst', false),
       logs: await flood('app-logs', 'burst', true),
     };
-    process.stdout.write(`[perf] Electron ${electron} floods: ${JSON.stringify(report)}
-`);
+    process.stdout.write(`[perf] Electron ${electron} floods: ${JSON.stringify(report)}\n`);
+    record(electron, 'floods', report);
     const slack = process.env['CI'] === 'true' ? 4 : 1;
     // ADR-0010: with the in-process debugger, Electron alone adds ~170 ms delivering 24,000 console events
     // to main; the bridge's own work on top is bounded by the console rate cap. Single stalls are noisy,
     // so these are ceilings against regressions, and the numbers are printed.
     expect(report.ipc.p99 - report.ipcOff.p99).toBeLessThan(600 * slack);
     expect(report.logs.p99 - report.logsOff.p99).toBeLessThan(600 * slack);
+  });
+
+  it('costs little CPU while connected and idle', async () => {
+    // CPU of all the app's processes over a quiet spell, in ms per second: the app alone, then with a
+    // client connected after a snapshot and a logs query (agent installed, console recording on).
+    const idleCpu = async (bridge: boolean): Promise<number> => {
+      endpoint = isolatedEndpoint();
+      app = await launchFixture({
+        fixture: 'app-heavy',
+        electron,
+        env: { ...endpoint.env, ...(bridge ? { EAB_ENABLE: '1' } : {}) },
+      });
+      if (bridge) {
+        const handshake = join(endpoint.directory, handshakeFileName(app.pid));
+        await waitFor(() => existsSync(handshake), { what: 'handshake file' });
+        client = await connect({ handshakePath: handshake });
+        await client.call('snapshot.take', {});
+        await client.call('logs.query', {});
+      }
+      // Let start-up work finish before measuring.
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      const start = (await app.command('cpu-usage')).result as number;
+      await new Promise((resolve) => setTimeout(resolve, IDLE_MS));
+      const end = (await app.command('cpu-usage')).result as number;
+      client?.close();
+      await app.dispose();
+      endpoint.cleanup();
+      [client, app, endpoint] = [undefined, undefined, undefined];
+      return Math.round(((end - start) * 10_000) / IDLE_MS) / 10;
+    };
+    const report = { offMsPerSecond: await idleCpu(false), onMsPerSecond: await idleCpu(true) };
+    process.stdout.write(`[perf] Electron ${electron} idle CPU: ${JSON.stringify(report)}\n`);
+    record(electron, 'idle', report);
+    const slack = process.env['CI'] === 'true' ? 4 : 1;
+    // Connected and idle, the bridge polls nothing: what it adds stays under 2% of one core.
+    expect(report.onMsPerSecond - report.offMsPerSecond).toBeLessThan(20 * slack);
   });
 });

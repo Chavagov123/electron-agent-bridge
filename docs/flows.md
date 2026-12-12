@@ -46,7 +46,7 @@ Every step can have `name`, `target` (page id or name; the flow-level `target` i
 
 | Step | Does |
 |---|---|
-| `act: <action>` or `act: [<action>, …]` | the `act` tool's actions: click, fill, fillForm, type, press, check, uncheck, select, scroll, hover, upload, drag |
+| `act: <action>` or `act: [<action>, …]` | the `act` tool's actions: click, fill, fillForm, type, press, check, uncheck, select, scroll, hover, upload, drag. Optional `dismiss: [<locator>, …]`, as in the `act` tool: popups clicked away only if they block an action |
 | `wait: <condition>` | the `wait_for` conditions: element, text, url, ipc, networkIdle, state |
 | `expect: <check>` | a check (below) |
 | `stub: { method, response, times }` | answer native dialogs (needs `eval`) |
@@ -92,7 +92,9 @@ checkbox, radio and select changes, and command keys (Enter, Escape, Tab, arrows
 `Control+S`) — and what agents run through `act`. Each action gets the most stable locator that finds
 exactly that element: role and exact name (with `nth` when the name is shared), then exact text, then
 an id, a test id or a CSS path. Input the page receives while an agent's action runs is the agent's
-and is not recorded twice. Password fields are never recorded: the flow reads them from
+and is not recorded twice. When an agent's `dismiss` clicked a popup away, its `dismiss` locators become
+that step's `dismiss` (refs as the clicked element's role and name; a popup without a name is left out),
+so a replay clicks the popup away only if it shows up again. Password fields are never recorded: the flow reads them from
 `${env.FLOW_SECRET_1}`, `${env.FLOW_SECRET_2}`…
 
 Agents record with the `session` tool: `action: recordStart`, then `action: recordStop` (optionally

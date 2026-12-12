@@ -2,7 +2,7 @@
  * Version of the client ↔ runtime wire protocol (semver): same major = compatible (pre-1.0: same minor).
  * Bump the minor for additions (new methods, optional fields), the major for breaking changes.
  */
-export const PROTOCOL_VERSION = '1.1.0';
+export const PROTOCOL_VERSION = '1.2.0';
 
 interface ParsedVersion {
   readonly major: number;
