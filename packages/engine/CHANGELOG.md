@@ -1,6 +1,47 @@
 # @electron-agent-bridge/engine
 
 
+## 1.2.0
+
+### Minor Changes
+
+- c5974d2: `act` takes `dismiss`: locators of popups to click away when they block a step (protocol 1.2). While a
+  step waits for its element and finds it covered or hidden, a `dismiss` locator is clicked with trusted
+  input only if it belongs to what blocks the element: the popup covering it (they share a container the
+  element is not in) or an open modal the element is not in. A modal counts when the element is a ref
+  (one the agent saw behind it), or once the step has waited half its time for the element (at most a
+  second), since the element may still render inside it. A matching button elsewhere on the page, or
+  in the dialog the element is in, is never clicked; when a `dismiss` locator matches several elements, the
+  first that qualifies is clicked. The step
+  then waits until the popup has gone (it may fade out) and goes on at once, instead of waiting out its
+  timeout and reporting `OCCLUDED`. Each step reports what it clicked away (`dismissed`). In `act` output,
+  the step line says how many popups it clicked away, on failures too, and their names are listed as
+  untrusted page text. A popup that keeps coming back is clicked away at most three times per step.
+  Runtimes older than protocol 1.2 ignore the field.
+  
+  Flow `act` steps take `dismiss` too. A recording keeps the agent's `dismiss` locators on the
+  steps where one clicked something (recorded events carry them; a popup without a name is left out), so `eab run` clicks them away again only if they show
+  up; before, the replay waited on the popup and failed with `OCCLUDED`.
+
+### Patch Changes
+
+- 119bae7: `fill` no longer reports success for a value the field does not hold. A field that formats what was typed
+  keeps its own formatting, and the step notes it: a phone or card mask ("+919876543210" shown as
+  "+91 98765-43210"), a country code or currency symbol added in front ("+1 555-1234", "$12.50"), or a
+  change of case. A field that rejected typing still gets the value set directly, but the value is now read
+  back.
+  
+  Behaviour change: `fill` now fails when the value did not stay (a controlled field reverted it, or it shows different
+  characters, such as a lost decimal point or sign), with a hint to type the value as the
+  field shows it. Before, it succeeded with an "approximate" note.
+- Updated dependencies [c5974d2]
+- Updated dependencies [8aea8d5]
+- Updated dependencies [842d8e3]
+- Updated dependencies [1be2cdf]
+- Updated dependencies [7ed80f1]
+  - @electron-agent-bridge/core@1.2.0
+  - @electron-agent-bridge/page-agent@1.2.0
+
 ## 1.1.2
 
 ### Patch Changes

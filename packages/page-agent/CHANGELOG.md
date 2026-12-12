@@ -1,6 +1,53 @@
 # @electron-agent-bridge/page-agent
 
 
+## 1.2.0
+
+### Minor Changes
+
+- c5974d2: `act` takes `dismiss`: locators of popups to click away when they block a step (protocol 1.2). While a
+  step waits for its element and finds it covered or hidden, a `dismiss` locator is clicked with trusted
+  input only if it belongs to what blocks the element: the popup covering it (they share a container the
+  element is not in) or an open modal the element is not in. A modal counts when the element is a ref
+  (one the agent saw behind it), or once the step has waited half its time for the element (at most a
+  second), since the element may still render inside it. A matching button elsewhere on the page, or
+  in the dialog the element is in, is never clicked; when a `dismiss` locator matches several elements, the
+  first that qualifies is clicked. The step
+  then waits until the popup has gone (it may fade out) and goes on at once, instead of waiting out its
+  timeout and reporting `OCCLUDED`. Each step reports what it clicked away (`dismissed`). In `act` output,
+  the step line says how many popups it clicked away, on failures too, and their names are listed as
+  untrusted page text. A popup that keeps coming back is clicked away at most three times per step.
+  Runtimes older than protocol 1.2 ignore the field.
+  
+  Flow `act` steps take `dismiss` too. A recording keeps the agent's `dismiss` locators on the
+  steps where one clicked something (recorded events carry them; a popup without a name is left out), so `eab run` clicks them away again only if they show
+  up; before, the replay waited on the popup and failed with `OCCLUDED`.
+
+### Patch Changes
+
+- 8aea8d5: Locators and `find` match table rows by their content, as ARIA allows and other role locators do:
+  `{ role: 'row', name: 'Item 437' }` now finds the row whose cells read "437 Item 437 59.00". The match is
+  described by that content, so the answer is in the `find` result. Rows in snapshots stay unnamed, so
+  outlines of large tables do not grow.
+- 842d8e3: `find` shows the table row a match is in: `cell "Item 437" [e2689] in row "437 Item 437 59.00 Edit 437"
+  [e2688]`. A cell found by its text now answers a question about its row (its price, its status) in the
+  same call, and the row's ref zooms into it with snapshot `root`. Before, an agent had to read the whole
+  table to find the row's other cells, and on large tables it misread columns.
+- 1be2cdf: A field whose only name is a `title` repeating its own value is treated as unnamed. Some apps set `title`
+  to whatever was typed, so a grid's quantity field used to show as `textbox "3": "3"` after typing, and a
+  locator by its column (`{ role: 'textbox', name: 'Qty' }`) stopped matching. It now keeps its guessed
+  name, `textbox "Qty" (guessed): "3"`, before and after typing. A `title` that differs from the value still
+  names the field.
+- 7ed80f1: Steps settle sooner on pages with script-driven animations. After each step the bridge waits for the
+  DOM to be quiet, and an element whose `style` is rewritten every frame (a toast's progress bar, a
+  carousel) kept the page from ever being quiet, so every step waited the full 500 ms cap. Now an
+  element's first few `style` changes still count (a dialog shown through `style` is waited for), and
+  its further `style` changes do not, unless they show or hide it (display, visibility or opacity: a
+  fade is still waited for; or whether it has a size in view). A dialog or fixed-position element (a
+  drawer sliding in) counts while its box still moves. The check reads the rendered element and writes to
+  no element, so a strict Content-Security-Policy does not affect it. Other changes during the animation still count. On a real app,
+  the step after Save went from 519 ms to about 240 ms.
+
 ## 1.1.2
 
 No changes in this release.

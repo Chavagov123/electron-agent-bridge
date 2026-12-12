@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Markdown notes for the GitHub release of the current version: the entries of every package's
 // CHANGELOG.md section for that version (for a stable version, also its pre-releases, e.g. 1.1.0-rc.0
-// for 1.1.0), each once, under its change type, plus install lines.
+// for 1.1.0), each once, under its change type, plus install lines. Paragraphs that start
+// "Behaviour change:" are also listed first, under "Behaviour changes".
 //
 // Usage: node scripts/release-notes.mjs > notes.md
 import { readFileSync, readdirSync } from 'node:fs';
@@ -63,6 +64,19 @@ const lines = [
   '```',
   '',
 ];
+// What may break for existing users goes first: changeset paragraphs that start "Behaviour change:".
+const behaviour = [...byType.values()]
+  .flat()
+  .flatMap((entry) => entry.split(/\n\s*\n/))
+  .map((paragraph) =>
+    paragraph
+      .replace(/^- [0-9a-f]+: /, '')
+      .replace(/\n\s+/g, ' ')
+      .trim(),
+  )
+  .filter((paragraph) => paragraph.startsWith('Behaviour change:'))
+  .map((paragraph) => `- ${paragraph.slice('Behaviour change:'.length).trim()}`);
+if (behaviour.length > 0) lines.push('## Behaviour changes', '', ...behaviour, '');
 for (const [type, entries] of byType) lines.push(`## ${type}`, '', ...entries, '');
 lines.push('Per-package changelogs: `packages/*/CHANGELOG.md`.');
 console.log(lines.join('\n'));
