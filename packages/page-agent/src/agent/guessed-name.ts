@@ -32,10 +32,22 @@ const OPERABLE = new Set([
  * icon — and marked as a guess.
  */
 export function shownName(el: Element, role: string, asIfShown = false): ShownName {
-  const text = asIfShown ? nameAsIfShown(el, role) : accessibleName(el, role);
+  const named = asIfShown ? nameAsIfShown(el, role) : accessibleName(el, role);
+  const text = echoesValue(el, named) ? '' : named;
   if (text !== '' || !OPERABLE.has(role)) return { text, guessed: false };
   const guess = columnHeader(el) || hintOf(el);
   return guess === '' ? { text, guessed: false } : { text: clip(guess, MAX_NAME), guessed: true };
+}
+
+/**
+ * Whether the name is only a tooltip repeating the field's own value. Some apps set `title` to what was
+ * typed (so a truncated value can be read on hover), which makes the typed text the field's name: it
+ * says nothing about the field, and the name would change with every keystroke.
+ */
+function echoesValue(el: Element, name: string): boolean {
+  if (name === '' || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false;
+  const value = el.value.trim();
+  return value !== '' && el.getAttribute('title')?.trim() === value && name === clip(value, MAX_NAME);
 }
 
 const CELL = 'td, th, [role="cell"], [role="gridcell"]';

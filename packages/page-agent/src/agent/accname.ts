@@ -41,6 +41,14 @@ export function nameAsIfShown(el: Element, role: string | undefined = roleOf(el)
   return clip(name, MAX_NAME);
 }
 
+/**
+ * Name from content for roles the outline leaves unnamed to stay short, such as a table row (ARIA lets a
+ * row take its name from its cells, and role locators elsewhere match rows that way).
+ */
+export function contentName(el: Element): string {
+  return fromContent(el, { visited: new Set([el]), viaLabelledBy: false, inContent: true, asIfShown: false });
+}
+
 /** Whether this element's name depends on other elements (so it cannot be cached with its subtree). */
 export function nameDependsOnOthers(el: Element): boolean {
   if (el.hasAttribute('aria-labelledby')) return true;

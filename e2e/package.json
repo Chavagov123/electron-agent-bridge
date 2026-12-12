@@ -6,6 +6,7 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "@eab-fixtures/app-basic": "workspace:*",
     "@eab-fixtures/app-bundled": "workspace:*",
     "@eab-fixtures/app-components": "workspace:*",

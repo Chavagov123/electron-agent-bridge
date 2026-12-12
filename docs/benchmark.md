@@ -1,0 +1,195 @@
+# Agent task benchmark
+
+What does it cost an agent to get real work done in an Electron app, through the bridge, through plain
+Playwright `_electron`, or through raw Chrome DevTools Protocol? `e2e/bench` runs the same tasks all three
+ways. It checks every result against the app's real state (DOM, or the app's saved settings) and
+records:
+
+- success;
+- tool calls;
+- bytes the agent reads back (≈ tokens);
+- time.
+
+## Tasks
+
+| Task | App | What the agent does | Checked by |
+|---|---|---|---|
+| form | app-basic | Fill and save an order (text, number, select, radio, checkbox) | The saved order and the gift-wrap box in the DOM |
+| lookup | app-heavy (~5,000 elements) | Read the price of one item in a 600-row table | The answer, 59.00 |
+| async | app-state | Add two items, wait for an async Redux update | The cart count in the DOM |
+| console | app-basic | Trigger an error and report the console message | The answer |
+| window | app-multi | Turn on a setting in a hidden second window | The checkbox in that window |
+| zettlr | Zettlr (real app, unmodified) | Use the first-run setup to turn on dark mode | `darkMode` in Zettlr's saved config |
+
+Every launch gets a fresh `--user-data-dir`, deleted afterwards, so no app's real profile is read or
+written. The Zettlr runs were checked by listing `%APPDATA%\Zettlr` and Documents before and after.
+
+## Drivers
+
+All three drivers follow the same pattern an agent would: look, then act, then check.
+
+- **bridge**: the `eab-mcp` server over stdio. It looks with `snapshot`, `find` or `targets`; it acts with
+  `act` (trusted input, with actionability waits); it waits with `wait_for`.
+- **playwright**: `_electron.launch` on the unmodified app. It looks with `locator('body').ariaSnapshot()`,
+  acts through role and label locators, and reads the console through `page.on('console')`.
+- **cdp**: `--remote-debugging-port`, one WebSocket per page. It looks by reading `outerHTML` and acts
+  with `Runtime.evaluate`. That means synthetic events, no trusted input and no actionability checks.
+
+## Results
+
+Scripted mode, on Electron 45, Windows x64. Each task ran 5 times on each driver; values are medians.
+
+| Task | Driver | Success | Calls | ≈ Tokens read | p50 ms |
+|---|---|---|---|---|---|
+| form | bridge | 5/5 | 2 | 534 | 529 |
+| form | playwright | 5/5 | 7 | 272 | 395 |
+| form | cdp | 5/5 | 2 | 837 | 5 |
+| lookup | bridge | 5/5 | 2 | 1,374 | 156 |
+| lookup | playwright | 5/5 | 1 | 28,558 | 392 |
+| lookup | cdp | 5/5 | 1 | 20,079 | 4 |
+| async | bridge | 5/5 | 3 | 123 | 521 |
+| async | playwright | 5/5 | 4 | 35 | 478 |
+| async | cdp | 5/5 | 2 | 163 | 353 |
+| console | bridge | 5/5 | 2 | 387 | 120 |
+| console | playwright | 5/5 | 3 | 276 | 303 |
+| console | cdp | 5/5 | 4 | 946 | 3 |
+| window | bridge | 5/5 | 3 | 216 | 118 |
+| window | playwright | 5/5 | 6 | 20 | 247 |
+| window | cdp | 5/5 | 3 | 505 | 5 |
+| zettlr | bridge | 5/5 | 4 | 1,294 | 1,258 |
+| zettlr | playwright | 5/5 | 6 | 788 | 1,180 |
+| zettlr | cdp | 5/5 | 2 | 16,554 | 797 |
+
+| Driver | Tasks passed | Tool calls | ≈ Tokens read | Task time |
+|---|---|---|---|---|
+| **bridge** | 6/6 | 16 | **3,928** | 2.7 s |
+| playwright | 6/6 | 27 | 29,949 | 3.0 s |
+| cdp | 6/6 | 14 | 39,084 | 1.2 s |
+
+## Reading the numbers
+
+- **Tokens.** The bridge reads about 7.6× fewer tokens than Playwright and 10× fewer than raw CDP.
+  - Most of the difference comes from pages with a lot on them. On app-heavy, Playwright's aria snapshot
+    is 114 KB and the raw HTML is 80 KB.
+  - The bridge's outline collapses long lists, and `find` answers the question directly (2 calls,
+    5.5 KB).
+  - On small pages, Playwright's per-locator calls read the least, but they take more calls: 27 against
+    16.
+- **Calls.** Playwright needs one call per form field or click. The bridge batches steps in one `act`.
+  Raw CDP batches them in one script, but the agent has to know the DOM to write that script.
+- **Time.**
+  - Raw CDP is fastest because it skips everything that makes an action trustworthy. It sends no
+    trusted input, does no actionability checks, and doesn't wait for the page to settle.
+  - The bridge's `act` costs about 0.5 s. It takes a full snapshot before acting, and waits for the page
+    to settle and computes a delta afterwards. That overhead is the first target of the runtime work.
+- **App launch** (not included in task time) is slower with the bridge: about 0.8 s against 0.3 s for
+  fixtures. That is the time to start the runtime and connect.
+
+## Caveats
+
+- The scripts were written by the bridge's authors. Each driver's script is written the way an agent
+  would use that driver, but another author might write them differently.
+- Tokens are estimated as bytes ÷ 4, from what each call returns. They are not counted with a tokenizer.
+- Raw CDP with JavaScript actions would miss what trusted input catches, such as covered or disabled
+  elements and handlers that check `isTrusted`. None of these tasks exercises that difference.
+- One machine and one Electron version.
+
+## LLM mode
+
+`EAB_BENCH_LLM=1 pnpm bench llm` has Claude (default `claude-haiku-5-5`) do the same tasks through each
+driver's tools:
+
+- the bridge's MCP tools;
+- a Playwright tool set in the style of Playwright's MCP server;
+- raw CDP (list pages, evaluate JavaScript, read the console).
+
+It records success, turns, tool calls, and input and output tokens. It is billed and needs credentials
+(`ant auth login`, or `ANTHROPIC_API_KEY`). It has not been run for these results yet.
+
+## Local task packs (apps installed on this machine)
+
+You can benchmark an app that isn't in this repository, without committing anything about it.
+`EAB_BENCH_PACK=<file.mjs>` loads a task pack. Its default export lists:
+
+- **apps:** how to start each app (executable, arguments, working directory);
+- **tasks:** goal, success check, and optional `readyText`;
+- **scripts:** one per driver; see `e2e/bench/pack.ts`.
+
+Keep packs in the git-ignored `.eab-bench-local/` folder. Two options cover real apps:
+
+- **`sandbox: true`** is for apps that write outside their Electron profile (logs under `appData`, files
+  under `LOCALAPPDATA` or Documents). A small preload, `e2e/bench/sandbox.cjs`, is loaded through
+  `NODE_OPTIONS`. When the app first loads `electron`, the preload points every per-user path at the
+  throwaway directory, and `APPDATA` and `LOCALAPPDATA` point there too. Check it by listing the app's
+  real folders before and after a run.
+- **`seed`** starts each launch from a saved state, such as a profile that is already logged in. Some
+  apps store absolute paths, so the seed is restored into one fixed sandbox directory before every
+  launch, and launches run one at a time. Large read-only downloads can be linked instead of copied.
+
+### What a large production app showed
+
+The pack was a business accounting app on Electron 42, with about 900 elements and 1.5 MB of HTML per
+screen. Every run started from a saved, logged-in profile. Five tasks, each checked in the app's own
+database (or, for the menu, against the known answer), ran 3 times on each driver:
+
+| Task | What the agent does | bridge | playwright | cdp |
+|---|---|---|---|---|
+| version | Open a custom title-bar menu and read the app version | 3/3 | 3/3 | 3/3 |
+| add item | Add a product with a sale price | 3/3 | 3/3 | 3/3 |
+| sale | Create the first sale invoice: customer, sample item, amount received | 3/3 | 3/3 | 3/3 |
+| party | Add a customer with a phone number and, on a second tab, an opening balance | 3/3 | 3/3 | 2/3 |
+| expense | Record an expense: pick a category from a suggestion list, fill an item grid | 3/3 | 3/3 | 3/3 |
+
+| Driver | Tool calls | ≈ Tokens read | Task time (sum of p50) |
+|---|---|---|---|
+| bridge | 21 | 10,111 | 25.4 s |
+| playwright | 37 | 6,448 | 25.8 s |
+| cdp | 14 | 1,901,745 | 6.0 s |
+
+The one raw-CDP miss was a launch that never reached the logged-in screen, not a task step.
+
+- **Looking costs:** one raw-CDP look at a screen is about 380k tokens. The bridge's outline of the same
+  screen is under 3k. Playwright read the fewest tokens, because its scripts went straight to role
+  locators after one aria snapshot; it needed the most calls (one per field or click).
+- **Fields without names:** the amount-received field and the expense grid's quantity and price have no
+  accessible name. Playwright's scripts needed their DOM ids (`#received`, `#qty0`). The bridge named them
+  from the column header or id and marked the name as a guess (`textbox "Qty" (guessed)`), so its
+  scripts used role locators throughout.
+- **Synthetic events:** raw CDP needed DOM knowledge for every step. The custom title-bar menu ignores
+  JavaScript clicks (it needed trusted `Input.dispatchMouseEvent`), and the grid's item field kept a
+  value only when focused before and blurred after it was set; otherwise the app reported "Please enter
+  item name".
+- **Random popups:** a promotional popup and a first-use tip appeared over buttons at random. The bridge
+  refused to click and reported `OCCLUDED … covered by button "Try Now"`; the script dismissed the popup
+  and ran the act again. Playwright waited until it timed out, unless an overlay handler was registered.
+  A JavaScript click went straight through.
+- **Ambiguous names:** "Opening balance" also matches "Opening balance as of date". The bridge reported
+  `AMBIGUOUS: 2 elements match` instead of guessing; `exact: true` fixed it.
+- **Start-up re-render:** the title bar re-renders once just after the app first shows its home screen.
+  A click just before that leaves the menu closed, and the bridge's reply shows it closed, so the script
+  clicks again.
+- **A blocking dialog window:** the app opened a separate dialog window through
+  `ipcRenderer.sendSync`. The bridge named the blocked call and pointed to the dialog's own target.
+- **Time:** adding an item took the bridge about 10 s against Playwright's 5 s: most of that is the
+  bridge's per-`act` overhead (a full snapshot before acting, a settle wait after) and the retry after
+  the popup. On the other form tasks the bridge was as fast as Playwright or faster.
+- **Bugs the benchmark found, now fixed:**
+  - A masked phone field reformatted what was typed. `fill` used to report success even though the field
+    had kept its old value. It now keeps the field's own formatting, or fails with a hint.
+  - The grid fields set `title` to whatever was typed, so after typing, the quantity field showed as
+    `textbox "1"` and a locator by its column stopped matching. A `title` that only repeats the value
+    is now ignored, and the field keeps its guessed name.
+  - When an app never became ready, the bench left it running, and the next launches failed on its
+    locked files. Both the bridge and Playwright drivers now end the app when opening fails.
+
+## Running
+
+```sh
+pnpm bench scripted                                     # 6 tasks × 3 drivers × 5 runs
+EAB_BENCH_REPS=1 EAB_BENCH_TASKS=lookup EAB_BENCH_DRIVERS=bridge pnpm bench scripted
+EAB_BENCH_DEBUG=1 ...                                   # print every reply the agent reads
+```
+
+- The Zettlr task runs only when `node e2e/oss/prepare.mjs` has built it.
+- Set `EAB_E2E_BACKGROUND=1` to keep windows off the desktop.
+- Results are written to `e2e/bench/results/`, which git ignores.
