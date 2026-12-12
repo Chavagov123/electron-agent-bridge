@@ -11,7 +11,7 @@ export const targetsTool = defineTool({
     'id, kind, name, title and URL.',
   inputSchema: {},
   async handle(_input, { sessions }) {
-    const client = await sessions.current();
+    const client = await sessions.current('observe');
     const result = await client.call('targets.list', {});
     const { targets } = result.data;
     if (targets.length === 0) return `The app has no pages yet.${renderLimitations(result.limitations)}`;

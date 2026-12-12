@@ -40,6 +40,13 @@ function fakeApi(roles: ('controller' | 'observer')[] = []): {
   return { api, created, options };
 }
 
+function oneApp(pid: number): ReturnType<ClientApi['listInstances']>[number] {
+  return {
+    handshakePath: `/x/${String(pid)}.json`,
+    handshake: { pid } as ReturnType<ClientApi['listInstances']>[number]['handshake'],
+  };
+}
+
 describe('SessionManager', () => {
   it('launches with eval only when the operator allowed it', async () => {
     const denied = new SessionManager(fakeApi().api);
@@ -114,6 +121,67 @@ describe('SessionManager', () => {
 
   it('fails with a hint before any connect', async () => {
     await expect(new SessionManager(fakeApi().api).current()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('joins the only running app when a tool is called before any connect, never after a close', async () => {
+    const { api, options } = fakeApi();
+    const running = (count: number): ClientApi => ({
+      ...api,
+      listInstances: () =>
+        Array.from({ length: count }, (_, index) => ({
+          handshakePath: `/x/${100 + index}.json`,
+          handshake: { pid: 100 + index } as ReturnType<ClientApi['listInstances']>[number]['handshake'],
+        })),
+    });
+    const one = new SessionManager(running(1));
+    const [first, second] = await Promise.all([one.current(), one.current()]);
+    expect(first).toBe(second);
+    expect(options).toEqual([{ pid: 100 }]);
+
+    await expect(new SessionManager(running(2)).current()).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      hint: expect.stringContaining('2 apps are running') as unknown,
+    });
+
+    const closed = new SessionManager(running(1));
+    closed.close();
+    await expect(closed.current()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(options).toHaveLength(1);
+  });
+
+  it('joins as an observer for tools that only read, and takes control when a tool acts', async () => {
+    const { api, options, created } = fakeApi(['observer', 'controller']);
+    const sessions = new SessionManager({ ...api, listInstances: () => [oneApp(100)] });
+    const read = await sessions.current('observe');
+    expect(options).toEqual([{ pid: 100, role: 'observer' }]);
+    expect(await sessions.current('observe')).toBe(read);
+    const acted = await sessions.current();
+    expect(options).toEqual([{ pid: 100, role: 'observer' }, { pid: 100 }]);
+    expect(created[0]?.closed).toBe(true);
+    expect(await sessions.current()).toBe(acted);
+    expect(options).toHaveLength(2);
+  });
+
+  it('never upgrades an observer the agent asked for, and can be told not to join at all', async () => {
+    const { api, options } = fakeApi(['observer']);
+    const sessions = new SessionManager({ ...api, listInstances: () => [oneApp(100)] });
+    const observer = await sessions.connect({ pid: 100, role: 'observer' });
+    expect(await sessions.current()).toBe(observer);
+    expect(options).toHaveLength(1);
+
+    const off = new SessionManager({ ...api, listInstances: () => [oneApp(100)] }, { autoConnect: false });
+    await expect(off.current()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(off.joinsOnItsOwn()).toBe(false);
+  });
+
+  it('does not keep a connection that finishes after the session was closed', async () => {
+    const { api, created } = fakeApi();
+    const sessions = new SessionManager({ ...api, listInstances: () => [oneApp(100)] });
+    const joining = sessions.current();
+    sessions.close();
+    await expect(joining).rejects.toMatchObject({ message: 'the session was closed while connecting' });
+    expect(created[0]?.closed).toBe(true);
+    expect(sessions.status()).toBeUndefined();
   });
 
   it('reconnects once when concurrent callers find the connection dropped', async () => {

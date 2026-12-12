@@ -42,7 +42,7 @@ export const snapshotTool = defineTool({
     fidelity: z.enum(['dom', 'ax']).optional(),
   },
   async handle(input, { sessions, cursors }) {
-    const client = await sessions.current();
+    const client = await sessions.current('observe');
     const scope = cursorKey(appKey(client.handshake), input);
     const since = input.changesOnly === true ? cursors.get(scope) : undefined;
     const result = await client.call('snapshot.take', {

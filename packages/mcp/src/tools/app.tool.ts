@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { renderLimitations, untrusted } from '../render/text.js';
 import { definedOf } from './defined.js';
 import { defineTool } from './tool.js';
+import type { SessionManager } from '../session/session-manager.js';
 
 type WindowInfo = MethodData<'app.info'>['windows'][number];
 
@@ -14,13 +15,19 @@ export const appTool = defineTool({
   requiresFeature: 'mainControl',
   description:
     'The app’s main process. action=info (read-only) returns versions, platform and windows; action=window ' +
-    'focuses, shows, hides, minimizes, maximizes, restores, moves or closes a window (close cannot be undone); ' +
+    'focuses, shows, hides, minimizes, maximizes, restores, moves or closes a window, by its id from info or ' +
+    'the `target` page it shows (close cannot be undone); ' +
     'action=menu clicks an application-menu item by id or label path and runs whatever it does. For page ' +
     'content use snapshot and act; for anything else in main, eval. Returns the info, or a one-line ' +
     'confirmation.',
   inputSchema: {
     action: z.enum(['info', 'window', 'menu']),
     window: z.number().int().optional().describe('Window id (from info) for action=window.'),
+    target: z
+      .string()
+      .max(256)
+      .optional()
+      .describe('Instead of `window`: the page (id or name from targets) whose window to control.'),
     windowAction: z
       .enum(['focus', 'show', 'hide', 'minimize', 'maximize', 'restore', 'close', 'setBounds'])
       .optional(),
@@ -34,6 +41,7 @@ export const appTool = defineTool({
   compactSchema: {
     action: z.enum(['info', 'window', 'menu']),
     window: z.number().optional().describe('Window id from info.'),
+    target: z.string().optional().describe('Or the page (from targets) whose window.'),
     windowAction: z
       .enum(['focus', 'show', 'hide', 'minimize', 'maximize', 'restore', 'close', 'setBounds'])
       .optional(),
@@ -55,19 +63,27 @@ export const appTool = defineTool({
         return `${head}\n${windows}${renderLimitations(result.limitations)}`;
       }
       case 'window': {
-        if (input.window === undefined || input.windowAction === undefined) {
-          throw new BridgeError('INVALID_PARAMS', 'action=window needs `window` and `windowAction`', {
-            hint: 'Get window ids from action=info.',
-          });
+        if (
+          (input.window === undefined) === (input.target === undefined) ||
+          input.windowAction === undefined
+        ) {
+          throw new BridgeError(
+            'INVALID_PARAMS',
+            'action=window needs `windowAction` and one of `window` or `target`',
+            {
+              hint: 'Get window ids from action=info, or page names from targets.',
+            },
+          );
         }
+        const window = input.window ?? (await windowOf(client, input.target ?? ''));
         const result = await client.call('window.control', {
-          window: input.window,
+          window,
           action: input.windowAction,
           ...definedOf({ bounds: input.bounds }),
         });
         const after = result.data.window;
         const state = after === undefined ? 'closed' : untrusted(renderWindow(after));
-        return `Window ${input.window}: ${input.windowAction} done.\n${state}${renderLimitations(result.limitations)}`;
+        return `Window ${window}: ${input.windowAction} done.\n${state}${renderLimitations(result.limitations)}`;
       }
       case 'menu': {
         if ((input.menuId === undefined) === (input.menuPath === undefined)) {
@@ -82,6 +98,26 @@ export const appTool = defineTool({
     }
   },
 });
+
+/** The id of the window showing a page, given the page's id or name as listed by targets. */
+async function windowOf(
+  client: Awaited<ReturnType<SessionManager['current']>>,
+  target: string,
+): Promise<number> {
+  const [{ data: pages }, { data: info }] = await Promise.all([
+    client.call('targets.list', {}),
+    client.call('app.info', {}),
+  ]);
+  const page = pages.targets.find((candidate) => candidate.id === target || candidate.name === target);
+  const window =
+    page === undefined ? undefined : info.windows.find((candidate) => candidate.target === page.id);
+  if (window === undefined) {
+    throw new BridgeError('NOT_FOUND', `no window shows the page ${JSON.stringify(target)}`, {
+      hint: 'List pages with targets (views and webviews have no window of their own), or windows with action=info.',
+    });
+  }
+  return window.id;
+}
 
 function renderWindow(window: WindowInfo): string {
   const flags = [
