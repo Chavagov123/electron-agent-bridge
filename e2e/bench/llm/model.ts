@@ -46,7 +46,12 @@ export interface Reply {
   readonly calls: readonly ToolCall[];
   readonly stop: Stop;
   /** Token counts, when the server reports them (some local servers do not). */
-  readonly usage?: { readonly input: number; readonly output: number };
+  readonly usage?: {
+    readonly input: number;
+    readonly output: number;
+    /** Input tokens served from the provider's prompt cache (billed far lower); unset when not reported. */
+    readonly cached?: number;
+  };
   readonly raw?: unknown;
 }
 

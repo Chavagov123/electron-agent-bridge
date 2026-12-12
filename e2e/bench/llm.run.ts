@@ -7,6 +7,7 @@
 //   EAB_BENCH_LLM=1 EAB_BENCH_PRESET=ollama EAB_BENCH_MODEL=qwen2.5:3b pnpm bench llm   # local, free
 //   EAB_BENCH_LLM=1 EAB_BENCH_PRESET=openai EAB_BENCH_MODEL=<model> pnpm bench llm      # OPENAI_API_KEY
 //   EAB_BENCH_LLM_REPS=1 EAB_BENCH_TASKS=form EAB_BENCH_DRIVERS=bridge  (narrow a run)
+//   EAB_BENCH_TRANSCRIPTS=1 (keep each conversation in results/transcripts)
 //   EAB_BENCH_LLM_TIME_LIMIT_S=600 (per attempt; default 300)  EAB_BENCH_MAX_TOKENS=2048 (output cap per reply)
 //
 // Results: e2e/bench/results/llm-<provider>-<model>-<time>.{json,md}. Cloud models are billed.
@@ -33,6 +34,9 @@ const reps = Number(process.env['EAB_BENCH_LLM_REPS'] ?? '3');
 const timeLimitMs = Number(process.env['EAB_BENCH_LLM_TIME_LIMIT_S'] ?? TIME_LIMIT_MS / 1000) * 1000;
 if (!(timeLimitMs > 0)) throw new Error('EAB_BENCH_LLM_TIME_LIMIT_S must be a positive number of seconds');
 const here = fileURLToPath(new URL('.', import.meta.url));
+// EAB_BENCH_TRANSCRIPTS=1 keeps each attempt's conversation in results/transcripts (they hold page text).
+const transcriptsOption =
+  process.env['EAB_BENCH_TRANSCRIPTS'] === '1' ? { transcripts: join(here, 'results', 'transcripts') } : {};
 const scratch = join(here, '..', '..', '.eab-bench');
 const pick = (name: string): string[] | undefined =>
   process.env[name]
@@ -67,8 +71,8 @@ function markdown(meta: string): string {
     '',
     meta,
     '',
-    '| Task | Driver | Success | Turns | Tool calls | Invalid calls | Input tokens | Output tokens | Seconds |',
-    '|---|---|---|---|---|---|---|---|---|',
+    '| Task | Driver | Success | Turns | Tool calls | Invalid calls | Input tokens | of which cached | Output tokens | Seconds |',
+    '|---|---|---|---|---|---|---|---|---|---|',
   ];
   for (const task of tasks) {
     for (const driver of drivers) {
@@ -78,7 +82,8 @@ function markdown(meta: string): string {
       lines.push(
         `| ${task.id} | ${driver.name} | ${ok}/${mine.length} | ${mean(mine.map((r) => r.turns)).toFixed(1)} | ` +
           `${mean(mine.map((r) => r.toolCalls)).toFixed(1)} | ${mean(mine.map((r) => r.invalidCalls)).toFixed(1)} | ` +
-          `${tokens(mine.map((r) => r.inputTokens))} | ${tokens(mine.map((r) => r.outputTokens))} | ` +
+          `${tokens(mine.map((r) => r.inputTokens))} | ${tokens(mine.map((r) => r.cachedTokens))} | ` +
+          `${tokens(mine.map((r) => r.outputTokens))} | ` +
           `${(mean(mine.map((r) => r.ms)) / 1000).toFixed(1)} |`,
       );
     }
@@ -109,7 +114,7 @@ describe.skipIf(!enabled)('LLM agent tasks', () => {
       it(`${task.id} / ${driver.name}`, { timeout: (timeLimitMs + 120_000) * reps }, async () => {
         if (!model) return;
         for (let rep = 0; rep < reps; rep++)
-          runs.push(await attempt(model, driver, task, { scratch, timeLimitMs }));
+          runs.push(await attempt(model, driver, task, { scratch, timeLimitMs, ...transcriptsOption }));
       });
     }
   }

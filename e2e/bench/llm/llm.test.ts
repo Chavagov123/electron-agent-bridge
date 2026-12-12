@@ -107,6 +107,18 @@ describe('OpenAI-compatible client', () => {
     expect(request?.body['max_tokens']).toBe(8192);
   });
 
+  it('reads cached input tokens when the server reports them', async () => {
+    const { fetch } = server({
+      choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 3000, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 2816 } },
+    });
+    expect((await client(fetch).next('system', goal, TOOLS)).usage).toEqual({
+      input: 3000,
+      output: 5,
+      cached: 2816,
+    });
+  });
+
   it('caps output in the field the provider takes, and passes the abort signal to fetch', async () => {
     const { fetch, requests } = server(choice({ content: 'ok' }), choice({ content: 'ok' }));
     const signal = new AbortController().signal;
@@ -305,7 +317,7 @@ describe('Anthropic client', () => {
       text: 'Saving.',
       calls: [{ id: 'tu1', name: 'act', input: { target: 'x' } }],
       stop: 'tools',
-      usage: { input: 150, output: 9 },
+      usage: { input: 150, output: 9, cached: 50 },
     });
     await model.next(
       'system',
@@ -318,6 +330,7 @@ describe('Anthropic client', () => {
     );
     const second = (create.mock.calls[1] as unknown as [{ messages: unknown[]; tools: unknown[] }])[0];
     expect(second.messages[1]).toEqual({ role: 'assistant', content });
+    expect(second.tools.at(-1)).toMatchObject({ name: 'act', cache_control: { type: 'ephemeral' } });
     expect(second.messages[2]).toEqual({
       role: 'user',
       content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'Error: nope', is_error: true }],
@@ -483,6 +496,7 @@ describe('agent loop', () => {
       invalidCalls: 0,
       inputTokens: 30,
       outputTokens: 6,
+      cachedTokens: 0,
       stop: 'end',
       answer: 'Saved it.',
     });
@@ -548,5 +562,29 @@ describe('agent loop', () => {
     await expect(agentLoop(model, tools(), 'goal', { signal: new AbortController().signal })).rejects.toThrow(
       'HTTP 401',
     );
+  });
+
+  it('reports unknown cached tokens when any reply leaves them out, and hands over the transcript', async () => {
+    const replies: Reply[] = [
+      {
+        text: '',
+        calls: [{ id: 'c1', name: 'act', input: {} }],
+        stop: 'tools',
+        usage: { input: 5, output: 1, cached: 4 },
+      },
+      { text: 'Done.', calls: [], stop: 'end', usage: { input: 6, output: 1 } },
+    ];
+    const model: ModelClient = {
+      describe: { provider: 'test', model: 'm', host: 'h', toolMode: 'native', schema: 'full' },
+      next: () => Promise.resolve(replies.shift()!),
+    };
+    let seen: readonly Turn[] = [];
+    const result = await agentLoop(model, tools(), 'goal', {
+      transcript: (turns) => {
+        seen = turns;
+      },
+    });
+    expect(result).toMatchObject({ inputTokens: 11, cachedTokens: undefined, answer: 'Done.' });
+    expect(seen.map((turn) => turn.role)).toEqual(['user', 'assistant', 'tools', 'assistant']);
   });
 });

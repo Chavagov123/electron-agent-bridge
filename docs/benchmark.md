@@ -179,8 +179,14 @@ EAB_BENCH_LLM=1 EAB_BENCH_PROVIDER=openai-compatible EAB_BENCH_BASE_URL=http://g
 | `EAB_BENCH_BODY` | Extra request fields as JSON, e.g. `{"reasoning_effort":"none"}` to turn off thinking (Ollama loses `qwen3`'s tool calls when thinking is on) |
 | `EAB_BENCH_MAX_TOKENS` | Output cap per reply (default 8192; 1024 for local presets, whose context is often small) |
 | `EAB_BENCH_LLM_TIME_LIMIT_S` | Time per attempt, default 300. A run that hits it is recorded as failed with stop `time` |
+| `EAB_BENCH_TRANSCRIPTS` | `1` keeps each attempt's conversation in `e2e/bench/results/transcripts` (they hold page text), to see why a run went the way it did |
 
 Narrow a run with `EAB_BENCH_LLM_REPS=1 EAB_BENCH_TASKS=form EAB_BENCH_DRIVERS=bridge`.
+
+Answers are matched as whole values: `59.00` passes in "costs $59.00" but not in "3059.00". Input tokens
+include those the provider served from its prompt cache, shown in their own column: the tool list and
+system prompt are the same on every turn, and cached tokens cost a fraction of the rest. The Claude
+adapter marks the tool list for caching, as agent hosts do; OpenAI caches long prompts on its own.
 
 - **Keys** are read from the environment only. They are never logged or written to results, which record
   the provider, model, server host, and tool and schema modes.

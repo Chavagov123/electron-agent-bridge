@@ -24,10 +24,12 @@ export function anthropicClient(model: string, api: MessagesApi = new Anthropic(
           model,
           max_tokens: MAX_TOKENS,
           system,
-          tools: tools.map((tool) => ({
+          // Cache the tool list and system prompt, as agent hosts do: they are the same on every turn.
+          tools: tools.map((tool, index) => ({
             name: tool.name,
             description: tool.description,
             input_schema: tool.input_schema as Anthropic.Tool.InputSchema,
+            ...(index === tools.length - 1 ? { cache_control: { type: 'ephemeral' as const } } : {}),
           })),
           messages: turns.map(toMessage),
         },
@@ -51,6 +53,7 @@ export function anthropicClient(model: string, api: MessagesApi = new Anthropic(
             (usage.cache_read_input_tokens ?? 0) +
             (usage.cache_creation_input_tokens ?? 0),
           output: usage.output_tokens,
+          cached: usage.cache_read_input_tokens ?? 0,
         },
         // Sent back unchanged in the next request, so no block of the reply is lost.
         raw: response.content,

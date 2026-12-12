@@ -43,7 +43,11 @@ interface WireMessage {
 
 interface WireReply {
   choices?: { message?: WireMessage; finish_reason?: string }[];
-  usage?: { prompt_tokens?: number; completion_tokens?: number };
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    prompt_tokens_details?: { cached_tokens?: number };
+  };
   /** Some gateways (OpenRouter) report provider failures in a 200 reply. */
   error?: { message?: string };
 }
@@ -205,7 +209,9 @@ function nativeCalls(calls: WireCall[] | undefined, newId: () => string): ToolCa
 
 function usageOf(usage: WireReply['usage']): Reply['usage'] {
   const input = usage?.prompt_tokens;
-  return input === undefined ? undefined : { input, output: usage?.completion_tokens ?? 0 };
+  if (input === undefined) return undefined;
+  const cached = usage?.prompt_tokens_details?.cached_tokens;
+  return { input, output: usage?.completion_tokens ?? 0, ...(cached === undefined ? {} : { cached }) };
 }
 
 /** Arguments arrive as a JSON string (or, from some servers, an object); bad JSON is reported, not thrown. */
