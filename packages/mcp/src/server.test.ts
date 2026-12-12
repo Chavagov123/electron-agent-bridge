@@ -65,7 +65,9 @@ describe('MCP server', () => {
 
   it('joins the only running app on its own, and reports a typed error with a hint after a close', async () => {
     const client = await connectedClient();
+    expect((await callText(client, 'session', { action: 'list' })).text).toContain('No connect needed');
     expect((await callText(client, 'targets')).isError).toBe(false);
+    expect((await callText(client, 'session', { action: 'list' })).text).not.toContain('No connect needed');
     expect((await callText(client, 'session', { action: 'status' })).text).toContain('connection open');
     await callText(client, 'session', { action: 'close' });
     const result = await callText(client, 'snapshot');
