@@ -219,6 +219,24 @@ describe('find', () => {
     expect(value(agent.snapshot({})).text).toContain('row "" [');
   });
 
+  it('shows the row of a match inside a table row, with its text and ref', () => {
+    setPage(`<table><tr><td>436</td><td><span>Item 436</span></td><td>52.00</td></tr>
+      <tr><td>437</td><td><span>Item 437</span></td><td>59.00</td><td><button>Edit 437</button></td></tr></table>
+      <p>Item 437 is popular</p>`);
+    const lines = value(agent.find({ text: 'Item 437' }, 5)).matches.map((match) => match.line);
+    expect(lines[0]).toMatch(/^.*"Item 437" \[e\d+\] in row "437 Item 437 59.00 Edit 437" \[e\d+\]$/);
+    // Outside a table, nothing is added.
+    expect(lines.at(-1)).not.toContain(' in row ');
+    const button = value(agent.find({ role: 'button', name: 'Edit 437' }, 5)).matches[0];
+    expect(button?.line).toContain('in row "437 Item 437 59.00 Edit 437"');
+    // The row's ref zooms into the row.
+    const rowRef = /in row "[^"]*" \[(e\d+)\]/.exec(button?.line ?? '')?.[1] ?? '';
+    expect(value(agent.snapshot({ root: { ref: rowRef } })).text).toContain('59.00');
+    // A row found by its content is not "in" a row.
+    const row = value(agent.find({ role: 'row', name: 'Item 437' }, 5)).matches[0];
+    expect(row?.line).not.toContain(' in row ');
+  });
+
   it('matches rows by content only when a row is asked for, not for name-only locators', () => {
     setPage(`<table><tr><td>Item 1</td><td><button>Save line</button></td></tr></table>`);
     const roles = value(agent.find({ name: 'Save line' }, 5)).matches.map((match) => match.role);

@@ -28,6 +28,11 @@ export interface SessionManagerOptions {
    * (`eab-mcp --allow-eval`), never by the agent: an agent must not raise its own ceiling.
    */
   readonly allowEval?: boolean;
+  /**
+   * Whether a tool called before any connect joins the app when exactly one is running (default true).
+   * Off (`eab-mcp --no-auto-connect`), tools say "not connected" until the agent connects.
+   */
+  readonly autoConnect?: boolean;
 }
 
 /** App arguments that open a debugger or inject code: as powerful as `eval`, so gated like it. */
@@ -51,12 +56,15 @@ export class SessionManager {
   #attached: { readonly port: number; readonly host?: string } | undefined;
   /** Bumped by close(): work that started before a close must not resurrect the session. */
   #epoch = 0;
+  /** Until the agent closes the session, a tool called before any connect joins the only running app. */
+  #autoConnect: boolean;
 
   constructor(api: ClientApi, options: SessionManagerOptions = {}) {
     this.#api = api;
     this.#retries = options.handoverRetries ?? 20;
     this.#delayMs = options.handoverDelayMs ?? 50;
     this.#allowEval = options.allowEval ?? false;
+    this.#autoConnect = options.autoConnect ?? true;
   }
 
   list(): AppInstance[] {
@@ -68,8 +76,10 @@ export class SessionManager {
    * reconnecting after a drop) run one after another, and only the last connection is kept open.
    */
   connect(options: ConnectOptions): Promise<BridgeClient> {
+    // Taken now: a close() before the queued work starts counts too.
+    const epoch = this.#epoch;
     return this.#serialized(
-      () => this.#replace(options),
+      () => this.#replace(options, epoch),
       (client) => client,
     );
   }
@@ -167,19 +177,38 @@ export class SessionManager {
 
   /**
    * The current connection. If it dropped, reconnects to the same app with the same options
-   * (role, capabilities) — once, shared by concurrent callers.
+   * (role, capabilities) — once, shared by concurrent callers. Before any connect, joins the app when
+   * exactly one bridge-enabled app is running, as `session connect` would (so an agent need not spend
+   * turns on listing and connecting). That asks for control like any connect: while another client
+   * controls the app, the app makes this session an observer, so joining never takes control away.
    */
   async current(): Promise<BridgeClient> {
     if (this.#connecting) return this.#connecting;
     const client = this.#client;
     if (!client) {
+      const running = this.#autoConnect ? this.#api.listInstances() : [];
+      const [only] = running;
+      if (running.length === 1 && only) return this.connect({ pid: only.handshake.pid });
       throw new BridgeError('NOT_FOUND', 'not connected to an app', {
-        hint: 'Call the session tool with action "connect" first (or "list" to see running apps).',
+        hint:
+          running.length > 1
+            ? `${running.length} apps are running: call the session tool with action "connect" and a pid.`
+            : 'Call the session tool with action "connect" first (or "list" to see running apps).',
       });
     }
     if (!client.closed) return client;
     if (this.#attached !== undefined) return this.attach(this.#attached);
     return this.connect({ ...this.#options, pid: client.handshake.pid });
+  }
+
+  /** Whether a tool called now would join the app on its own (no session yet, exactly one app running). */
+  joinsOnItsOwn(running: readonly AppInstance[] = this.#api.listInstances()): boolean {
+    return (
+      this.#client === undefined &&
+      this.#connecting === undefined &&
+      this.#autoConnect &&
+      running.length === 1
+    );
   }
 
   status(): BridgeClient | undefined {
@@ -189,6 +218,7 @@ export class SessionManager {
   /** Disconnect, and close the app this session launched (killing it and its processes). */
   close(): void {
     this.#epoch++;
+    this.#autoConnect = false;
     this.#release();
   }
 
@@ -205,7 +235,7 @@ export class SessionManager {
     this.#attached = undefined;
   }
 
-  async #replace(options: ConnectOptions): Promise<BridgeClient> {
+  async #replace(options: ConnectOptions, epoch: number): Promise<BridgeClient> {
     const wasController = this.#client?.session.role === 'controller';
     // Connecting elsewhere keeps a launched app running; closing the session closes it.
     this.#disconnect();
@@ -216,6 +246,13 @@ export class SessionManager {
       client.close();
       await new Promise((resolve) => setTimeout(resolve, this.#delayMs));
       client = await this.#api.connect(options);
+    }
+    if (epoch !== this.#epoch) {
+      // The session was closed while connecting: the connection must not outlive it.
+      client.close();
+      throw new BridgeError('NOT_FOUND', 'the session was closed while connecting', {
+        hint: 'Connect again.',
+      });
     }
     this.#client = client;
     this.#options = options;
