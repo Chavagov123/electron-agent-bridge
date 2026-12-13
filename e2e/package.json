@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
-    "@anthropic-ai/sdk": "1.17.0",
+    "@anthropic-ai/sdk": "1.19.0",
     "@eab-fixtures/app-basic": "workspace:*",
     "@eab-fixtures/app-bundled": "workspace:*",
     "@eab-fixtures/app-components": "workspace:*",
@@ -24,7 +24,7 @@
     "@electron/fuses": "2.1.3",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/test": "1.65.2",
-    "electron": "45.6.1",
+    "electron": "45.7.0",
     "electron-35": "npm:electron@35.7.5",
     "esbuild": "0.28.2"
   }
