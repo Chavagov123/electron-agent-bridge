@@ -63,6 +63,17 @@ runFixture(async () => {
       const until = async (script, what) => {
         if (!(await holds(script, 3000))) throw new Error(`user-order: ${what} did not happen`);
       };
+      // A click can land before the window has OS focus (X11 hands it over late, seen on Electron 35):
+      // the field then never takes focus. Click again, after asking for focus again, a few times.
+      const focusOn = async (selector, what) => {
+        const focused = `document.activeElement === document.querySelector(${JSON.stringify(selector)})`;
+        for (let attempt = 1; attempt <= 5; attempt++) {
+          await click(selector);
+          if (await holds(focused, 1000)) return;
+          window.webContents.focus();
+        }
+        throw new Error(`user-order: focus in ${what} did not happen`);
+      };
       const typed = "document.querySelector('#customer').value === 'Grace'";
       // In the background the OS window stays where it is; the page still gets keyboard focus.
       if (process.env.FIXTURE_BACKGROUND !== '1') window.focus();
@@ -70,8 +81,7 @@ runFixture(async () => {
       // Keys sent before the field has focus are lost: click, wait for focus, type, and if the text did
       // not arrive, clear the field and try again.
       for (let attempt = 1; attempt <= 3; attempt++) {
-        await click('#customer');
-        await until("document.activeElement === document.querySelector('#customer')", 'focus in Customer');
+        await focusOn('#customer', 'Customer');
         for (const keyCode of 'Grace') window.webContents.sendInputEvent({ type: 'char', keyCode });
         if (await holds(typed, 1000)) break;
         await page("document.querySelector('#customer').value = ''");
