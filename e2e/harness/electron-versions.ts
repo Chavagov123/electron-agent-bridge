@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** An Electron major version, e.g. `'45'`. */
+/** An Electron major version, e.g. `'45'`, or `'beta'`: the next major's latest beta (npm tag `beta`). */
 export type ElectronVersion = string;
 
 /** Majors installed with the e2e package (`e2e/package.json`); others come from `.electron/<major>`. */
@@ -39,11 +39,11 @@ export function electronBinary(version: ElectronVersion): string {
   return binary;
 }
 
-/** Versions selected for this run: `EAB_E2E_ELECTRON=35,45` (default: 45). */
+/** Versions selected for this run: `EAB_E2E_ELECTRON=35,45,beta` (default: 45). */
 export function selectedVersions(): ElectronVersion[] {
   const raw = process.env['EAB_E2E_ELECTRON'] ?? '45';
   return raw
     .split(',')
     .map((value) => value.trim())
-    .filter((value) => /^\d+$/.test(value));
+    .filter((value) => /^(?:\d+|beta)$/.test(value));
 }

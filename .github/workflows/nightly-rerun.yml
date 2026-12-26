@@ -1,0 +1,39 @@
+name: nightly-rerun
+
+# GitHub sometimes cancels nightly jobs it could not start ("not acquired by Runner", usually macOS when
+# runners are scarce). Those jobs never ran, so the night's result says nothing about the code. Once the
+# nightly run has finished, run them once more. A run with a real failure (a job that ran and failed,
+# other than the Electron beta, which may fail) is left alone: it is red for a reason, and rerunning
+# would also retry that failure.
+on:
+  workflow_run:
+    workflows: [nightly]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun jobs that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          jobs="$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs')"
+          # A job that never got a runner is cancelled without any step having run.
+          unstarted="$(jq '[.[] | select(.conclusion == "cancelled" and ([.steps[]? | select(.conclusion == "success" or .conclusion == "failure")] | length) == 0)] | length' <<<"$jobs")"
+          failed="$(jq -r '.[] | select(.conclusion == "failure" and (.name | contains("Electron beta") | not)) | .name' <<<"$jobs")"
+          if [ "$unstarted" = 0 ]; then
+            echo "No job was left unstarted; nothing to rerun."
+          elif [ -n "$failed" ]; then
+            echo "Not rerunning: these jobs ran and failed:"
+            echo "$failed"
+          else
+            echo "Rerunning $unstarted job(s) that never started."
+            gh run rerun "$RUN" --failed --repo "$REPO"
+          fi
