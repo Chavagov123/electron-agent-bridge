@@ -24,9 +24,13 @@ export class DebuggerSession {
     this.transport = new InProcessDebuggerTransport(contents.debugger);
   }
 
-  /** Synchronous: never awaits anything before the page's first navigation (ADR-0002). */
+  /**
+   * Synchronous: never awaits anything before the page's first navigation (ADR-0002). An attach that
+   * fails here is tried again when a navigation starts (before it commits, so scripts registered for
+   * new documents still reach that document), and again when loading starts.
+   */
   start(): void {
-    this.transport.attach();
+    if (!this.transport.attach()) this.#noteAttachFailure();
     this.#restoreGuard = guardHostDebugger(this.#contents.debugger, {
       bridgeHolds: () => this.transport.attached,
       beforeHostAttach: () => {
@@ -39,14 +43,27 @@ export class DebuggerSession {
         });
       },
     });
+    this.#contents.on('did-start-navigation', this.#onLoading);
     this.#contents.on('did-start-loading', this.#onLoading);
+  }
+
+  /** With `EAB_DEBUG=1`, say why the first attach failed (issue #9). */
+  #noteAttachFailure(): void {
+    const reason = this.transport.attachError;
+    if (reason === undefined || process.env['EAB_DEBUG'] !== '1') return;
+    process.stderr.write(
+      `[electron-agent-bridge] attaching to webContents ${String(this.#contents.id)} failed: ${reason}\n`,
+    );
   }
 
   stop(): void {
     this.#stopped = true;
     this.#restoreGuard?.();
     this.#restoreGuard = undefined;
-    if (!this.#contents.isDestroyed()) this.#contents.off('did-start-loading', this.#onLoading);
+    if (!this.#contents.isDestroyed()) {
+      this.#contents.off('did-start-navigation', this.#onLoading);
+      this.#contents.off('did-start-loading', this.#onLoading);
+    }
     void this.transport.close();
   }
 

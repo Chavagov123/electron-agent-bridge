@@ -41,7 +41,13 @@ export function install(config: StateHookConfig): void {
     enumerable: false,
     writable: false,
   });
-  if (config.devtoolsShim === true) installDevtoolsShim(registry, page);
+  if (config.devtoolsShim === true) {
+    installDevtoolsShim(registry, page);
+    // In a new document the hook runs before any script: scripts already there ran without the shim
+    // (the hook reached the page's first document late), so stores they built are missing until a reload.
+    const scripts = (window.document as Document | undefined)?.scripts;
+    registry.late = scripts !== undefined && scripts.length > 0;
+  }
   if (config.clickListeners !== false) installClickTracking(window);
   takeOverPending(registry, page[Symbol.for(STATE_PENDING_KEY)]);
 }

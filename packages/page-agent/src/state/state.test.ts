@@ -292,6 +292,22 @@ describe('state hook bundle', () => {
     run(stateHookSource(), frame);
     expect(registryOf(frame)).toBeUndefined();
   });
+
+  it('says when the shim arrived after the page’s scripts had started (a late first document)', () => {
+    const late = page('self');
+    late['document'] = { scripts: { length: 2 } };
+    run(stateHookSource({ devtoolsShim: true }), late);
+    expect(registryOf(late)?.read()).toMatchObject({ stores: [], late: true });
+    const early = page('self');
+    early['document'] = { scripts: { length: 0 } };
+    run(stateHookSource({ devtoolsShim: true }), early);
+    expect(registryOf(early)?.read()).not.toHaveProperty('late');
+    // Without the shim nothing is missed: registered stores wait in the pending queue.
+    const plain = page('self');
+    plain['document'] = { scripts: { length: 2 } };
+    run(stateHookSource(), plain);
+    expect(registryOf(plain)?.read()).not.toHaveProperty('late');
+  });
 });
 
 describe('stores registered before the hook', () => {

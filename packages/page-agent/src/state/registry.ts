@@ -34,6 +34,8 @@ export interface StateReadResult {
   readonly path?: string;
   readonly value: unknown;
   readonly truncated: boolean;
+  /** The devtools shim arrived after the page's scripts had started: stores they built earlier are missing. */
+  readonly late?: true;
 }
 
 export interface StateDispatchRequest {
@@ -79,6 +81,8 @@ function detectKind(target: unknown): StoreKind {
 
 /** The stores a page registered, readable by path. Lives in the page's main world (ADR-0007). */
 export class StateRegistry {
+  /** Set by the hook when the devtools shim came after the page's scripts had started (see `late` in reads). */
+  late = false;
   readonly #stores = new Map<string, Entry>();
 
   /** Register (or replace) a store; returns the undo. */
@@ -110,8 +114,9 @@ export class StateRegistry {
   read(request: StateReadRequest = {}): StateReadResult | StateFailure {
     const stores = this.list();
     // Nothing registered: listing is fine, asking for a store or a path is not (a wait must not pass on it).
+    const late = this.late ? ({ late: true } as const) : {};
     if (stores.length === 0 && request.store === undefined && (request.path ?? '') === '') {
-      return { stores, value: null, truncated: false };
+      return { stores, value: null, truncated: false, ...late };
     }
     const entry = this.#pick(request.store);
     if ('error' in entry) return entry;
@@ -144,6 +149,7 @@ export class StateRegistry {
       ...(request.path === undefined ? {} : { path: request.path }),
       value: json.value,
       truncated: json.truncated,
+      ...late,
     };
   }
 

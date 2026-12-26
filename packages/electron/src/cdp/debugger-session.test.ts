@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 
 import type { Debugger, WebContents } from 'electron';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { guardHostDebugger } from './debugger-guard.js';
 import { DebuggerSession } from './debugger-session.js';
@@ -10,6 +10,8 @@ import { InProcessDebuggerTransport } from './in-process-debugger-transport.js';
 /** Just enough of Electron's Debugger: one holder at a time, like the real thing. */
 class FakeDebugger extends EventEmitter {
   holder: 'none' | 'attached' = 'none';
+  /** The next attach throws this (a target that cannot be attached yet). */
+  failNext: string | undefined;
   readonly sent: string[] = [];
 
   isAttached(): boolean {
@@ -17,6 +19,11 @@ class FakeDebugger extends EventEmitter {
   }
 
   attach(): void {
+    if (this.failNext !== undefined) {
+      const message = this.failNext;
+      this.failNext = undefined;
+      throw new Error(message);
+    }
     if (this.holder === 'attached') throw new Error('Debugger is already attached to the target');
     this.holder = 'attached';
   }
@@ -155,6 +162,30 @@ describe('DebuggerSession', () => {
     expect(session.transport.attached).toBe(true);
   });
 
+  it('retries a failed first attach when the first navigation starts, and says why with EAB_DEBUG', () => {
+    const contents = new FakeContents();
+    contents.debugger.failNext = 'target not ready';
+    const session = new DebuggerSession(contents as unknown as WebContents);
+    const written: string[] = [];
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    vi.stubEnv('EAB_DEBUG', '1');
+    try {
+      session.start();
+    } finally {
+      write.mockRestore();
+      vi.unstubAllEnvs();
+    }
+    expect(session.transport.attached).toBe(false);
+    expect(session.transport.attachError).toBe('target not ready');
+    expect(written.join('')).toContain('failed: target not ready');
+    contents.emit('did-start-navigation');
+    expect(session.transport.attached).toBe(true);
+    expect(session.transport.attachError).toBeUndefined();
+  });
+
   it('restores the original methods and releases the debugger on stop', () => {
     const { contents, session } = started();
     expect(Object.hasOwn(contents.debugger, 'attach')).toBe(true);
@@ -163,6 +194,7 @@ describe('DebuggerSession', () => {
     expect(Object.hasOwn(contents.debugger, 'detach')).toBe(false);
     expect(contents.debugger.isAttached()).toBe(false);
     expect(contents.listenerCount('did-start-loading')).toBe(0);
+    expect(contents.listenerCount('did-start-navigation')).toBe(0);
   });
 });
 

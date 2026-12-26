@@ -57,6 +57,18 @@ describe('StateReader', () => {
     });
   });
 
+  it('says when the devtools shim reached the page late, so stores it built are missing', async () => {
+    const { target } = pageAnswering(() => value({ stores, value: null, truncated: false, late: true }));
+    const read = await new StateReader().read(target, {});
+    expect(read.data).not.toHaveProperty('late');
+    expect(read.limitations).toEqual([
+      expect.objectContaining({
+        code: 'partial',
+        message: expect.stringContaining('Reload the page') as unknown,
+      }),
+    ]);
+  });
+
   it('turns failures the page reports, page exceptions and detached pages into BridgeErrors', async () => {
     const reader = new StateReader();
     const unsupported = pageAnswering(() =>

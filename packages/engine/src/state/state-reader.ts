@@ -40,6 +40,7 @@ const ReadAnswer = z.object({
   path: z.string().max(500).optional(),
   value: z.unknown(),
   truncated: z.boolean(),
+  late: z.literal(true).optional(),
 });
 const Failure = z.object({
   error: z.object({ code: z.string(), message: z.string(), hint: z.string().optional() }),
@@ -50,6 +51,13 @@ const NO_HOOK = {
   message:
     'This page has no state hook: it is a <webview>, or it loaded before the bridge started (reload it). ' +
     'Stores appear once the app registers them (registerState) or builds them with devtools support.',
+};
+
+const LATE_HOOK = {
+  code: LIMITATION_CODES.partial,
+  message:
+    'The devtools shim reached this page after its scripts had started (its first load), so stores they ' +
+    'built with devtools support are missing. Reload the page to find them; registered stores are listed.',
 };
 
 /**
@@ -75,7 +83,7 @@ export class StateReader {
         value: redacted.value,
         truncated: result.truncated || redacted.truncated,
       },
-      compactLimitations([redactedLimitation(redacted.redactions)]),
+      compactLimitations([redactedLimitation(redacted.redactions), result.late ? LATE_HOOK : undefined]),
     );
   }
 

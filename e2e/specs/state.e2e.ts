@@ -59,8 +59,15 @@ describe.each(versionModes())('state on Electron %s (%s mode)', (electron, mode)
 
   it.runIf(mode === 'launch')('lets a launcher turn the devtools shim on for an unmodified app', async () => {
     const bridge = await connected(true);
-    const { data } = await bridge.call('state.read', {});
-    const stores = data.stores.map(({ name, kind }) => `${name}:${kind}`);
+    let read = await bridge.call('state.read', {});
+    // Issue #9: rarely, the hook reaches the first document after its scripts ran. The bridge must say so,
+    // and a reload must bring the stores built through the shim.
+    if (read.limitations.some((limitation) => limitation.message.includes('Reload the page'))) {
+      expect(read.data.stores.map(({ name }) => name)).not.toContain('cart');
+      await app?.command('reload');
+      read = await bridge.call('state.read', {});
+    }
+    const stores = read.data.stores.map(({ name, kind }) => `${name}:${kind}`);
     expect(stores).toEqual(expect.arrayContaining(['cart:redux', 'ui:generic', 'session:redux']));
   });
 

@@ -20,6 +20,7 @@ export class InProcessDebuggerTransport implements CdpTransport {
   readonly #detachListeners = new Set<(reason: DetachReason) => void>();
   readonly #attachListeners = new Set<() => void>();
   #attached = false;
+  #attachError: string | undefined;
   #detachedReason: DetachReason | undefined = 'closed';
 
   constructor(debuggerApi: Debugger) {
@@ -42,6 +43,11 @@ export class InProcessDebuggerTransport implements CdpTransport {
     return this.#attached;
   }
 
+  /** Why the last `attach()` threw, while it has not succeeded since (for diagnostics). */
+  get attachError(): string | undefined {
+    return this.#attachError;
+  }
+
   get detachedReason(): DetachReason | undefined {
     return this.#attached ? undefined : this.#detachedReason;
   }
@@ -57,9 +63,11 @@ export class InProcessDebuggerTransport implements CdpTransport {
       this.#attachOriginal(PROTOCOL);
       this.#attached = true;
       this.#detachedReason = undefined;
+      this.#attachError = undefined;
       for (const listener of this.#attachListeners) listener();
-    } catch {
+    } catch (error) {
       this.#detachedReason = 'unknown';
+      this.#attachError = error instanceof Error ? error.message : String(error);
     }
     return this.#attached;
   }
