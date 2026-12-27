@@ -2,6 +2,9 @@ name: nightly
 
 # The wide matrix: every supported Electron major on every OS, plus the compatibility test
 # (current client against the runtime of the last release tag). PRs run the narrow matrix in ci.yml.
+# `beta` is the next Electron major's latest beta: a break shows up here before that major ships. Its
+# jobs do not fail the run (an Electron beta bug is not ours to fix), but a failed step stays visible.
+# Jobs GitHub never started (no macOS runner free) are run again by nightly-rerun.yml.
 on:
   schedule:
     - cron: '17 2 * * *'
@@ -17,8 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        electron: ['35', '39', '43', '44', '45']
+        electron: ['35', '39', '43', '44', '45', 'beta']
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.electron == 'beta' }}
     env:
       EAB_E2E_ELECTRON: ${{ matrix.electron }}
     steps:
