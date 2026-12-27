@@ -32,7 +32,7 @@ open until it closes.
 
 Through MCP: `app action=menu context=true` lists the open menu, and adding `menuPath` or `menuId`
 clicks an item. Without `context`, the same works for the application menu. A menu shown other ways
-(a tray icon's `popUpContextMenu`) is not seen. Attach mode has no context menus, because it has no
+(a tray icon's `popUpContextMenu`) is not seen. The runtime in the app must be 1.3 or later: the MCP server refuses a context-menu click against an older one, which would ignore `menu` and click the application-menu item instead. Attach mode has no context menus, because it has no
 code in the main process.
 
 ## Downloads (1.3)

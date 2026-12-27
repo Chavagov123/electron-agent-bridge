@@ -1,6 +1,7 @@
 import {
   BridgeError,
   DOWNLOAD_POLICIES,
+  parseVersion,
   type Download,
   type DownloadPolicy,
   type MethodData,
@@ -138,6 +139,14 @@ async function clickMenuItem(
   if (input.menuId !== undefined && input.menuPath !== undefined) {
     throw new BridgeError('INVALID_PARAMS', 'action=menu takes one of menuId or menuPath, not both');
   }
+  // A 1.2 runtime drops the unknown `menu` field and would click the application-menu item instead.
+  if (menu === 'context' && !speaksAtLeast(client.session.protocolVersion, 1, 3)) {
+    throw new BridgeError(
+      'UNSUPPORTED',
+      `the app's bridge speaks protocol ${client.session.protocolVersion}; context menus need 1.3`,
+      { hint: 'Update @electron-agent-bridge/electron in the app.' },
+    );
+  }
   const result = await client.call('menu.click', {
     ...(input.menuId === undefined ? { path: input.menuPath ?? [] } : { id: input.menuId }),
     // Only when needed: a 1.2 runtime knows no `menu`.
@@ -147,6 +156,12 @@ async function clickMenuItem(
 }
 
 type MenuEntry = MethodData<'menu.read'>['items'][number];
+
+/** Whether a protocol version is at least `major.minor`. */
+function speaksAtLeast(version: string, major: number, minor: number): boolean {
+  const parsed = parseVersion(version);
+  return parsed !== undefined && (parsed.major > major || (parsed.major === major && parsed.minor >= minor));
+}
 
 /** One item, indented by depth: `  Open… (id file.open, Ctrl+O)`. */
 function renderMenuEntry(entry: MenuEntry): string {

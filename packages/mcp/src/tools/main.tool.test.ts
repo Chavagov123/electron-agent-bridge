@@ -208,6 +208,27 @@ describe('app tool', () => {
     ]);
   });
 
+  it('refuses a context-menu click against a 1.2 runtime, which would click the application menu', async () => {
+    const client = await connectedClient({
+      ...api,
+      connect: () => {
+        const bridge = fakeClient({ 'menu.click': { data: { label: 'Delete' }, limitations: [] } });
+        Object.assign(bridge.session, { protocolVersion: '1.2.0' });
+        return Promise.resolve(bridge);
+      },
+    });
+    await callText(client, 'session', { action: 'connect' });
+    calls.length = 0;
+    const text = (await callText(client, 'app', { action: 'menu', context: true, menuId: 'delete' })).text;
+    expect(text).toContain('UNSUPPORTED');
+    expect(text).toContain('context menus need 1.3');
+    expect(calls).toEqual([]);
+    // The application menu still works.
+    expect((await callText(client, 'app', { action: 'menu', menuId: 'delete' })).text).toBe(
+      'Clicked menu item "Delete".',
+    );
+  });
+
   it('says when no context menu is open', async () => {
     const client = await connectedWith({
       'menu.read': { data: { menu: 'context', open: false, truncated: false, items: [] }, limitations: [] },

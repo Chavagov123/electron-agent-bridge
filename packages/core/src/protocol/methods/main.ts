@@ -65,7 +65,7 @@ export const mainMethods = {
    */
   'menu.click': {
     params: z
-      .object({
+      .strictObject({
         id: z.string().max(256).optional(),
         path: z.array(z.string().max(256)).min(1).max(10).optional(),
         menu: MenuKind.optional(),
