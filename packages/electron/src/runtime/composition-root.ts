@@ -10,6 +10,7 @@ import {
   ComponentReader,
   EngineFacade,
   InputRecorder,
+  NetworkMocks,
   StateHookInstaller,
   StateReader,
   TargetRegistry,
@@ -18,6 +19,7 @@ import {
   queryLogs,
   queryNetwork,
   queryRecorded,
+  mockHandlers,
   type Clock,
   type RecordQueryDeps,
 } from '@electron-agent-bridge/engine';
@@ -35,19 +37,20 @@ import { SocketServer } from '../control/socket-server.js';
 import { IpcCapture, type IpcMainLike } from '../ipc/ipc-capture.js';
 import type { MessageChannelFactory } from '../ipc/port-capture.js';
 import type { UtilityProcessLike } from '../ipc/utility-capture.js';
-import type { MainNetworkCapture, NetLike } from '../network/main-network.js';
+import type { NetLike } from '../network/main-network.js';
 import { queryIpc } from '../ipc/ipc-query.js';
 import { IpcRecorder } from '../ipc/ipc-recorder.js';
 import { startStateHookPreload, type StateHookPreload } from '../state/state-hook-preload.js';
 import { SyncWaits } from '../ipc/sync-waits.js';
-import type { MainLogCapture } from '../logs/main-logs.js';
 import { guardBlockedPages } from './blocked-pages.js';
 import { createMainControl, type MainControl, type MainControlHost } from '../main-control/main-handlers.js';
 import { ElectronTargetSource } from '../targets/electron-target-source.js';
 import type { RuntimeConfig } from './config.js';
 import { createAudit, handshakeFor, prepareEndpointDir, refreshWhenReady } from './endpoint.js';
-import type { WorkerStackMapper } from '../logs/worker-stack-mapper.js';
 import { createRecords } from './records.js';
+import { running, type Runtime } from './running.js';
+
+export type { Runtime };
 
 /** Real time for waits and retries. */
 const SYSTEM_CLOCK: Clock = {
@@ -72,13 +75,6 @@ export interface ElectronHost extends MainControlHost {
   readonly net?: NetLike;
 }
 
-/** A running bridge. */
-export interface Runtime {
-  readonly endpoint: string;
-  readonly handshakePath: string;
-  close(): Promise<void>;
-}
-
 /**
  * The only place that constructs runtime adapters. Targets are tracked synchronously (so windows
  * created right after `register` are attached), then the socket and the handshake follow.
@@ -96,6 +92,8 @@ export async function startRuntime(host: ElectronHost, config: RuntimeConfig): P
   } = createRecords(host, config, SYSTEM_CLOCK);
   const pool = new AgentPool({ source: AGENT_SOURCE, version: AGENT_VERSION });
   const inputs = new InputRecorder({ pool, clock: SYSTEM_CLOCK });
+  // Network mocking: requests a rule answers are marked as such in the network log.
+  const mocks = new NetworkMocks({ clock: SYSTEM_CLOCK, network });
   const stateHook = new StateHookInstaller(
     stateHookSource({ devtoolsShim: config.devtoolsShim, clickListeners: config.clickListeners }),
   );
@@ -117,6 +115,7 @@ export async function startRuntime(host: ElectronHost, config: RuntimeConfig): P
       const watching = [
         consoleLogs.watch(targetId, transport),
         network.watch(targetId, transport),
+        mocks.watch(targetId, transport),
         inputs.watch(targetId, transport),
         children.watch(targetId, transport),
       ];
@@ -167,7 +166,7 @@ export async function startRuntime(host: ElectronHost, config: RuntimeConfig): P
     audit = createAudit(config, directory);
     const token = config.token ?? randomBytes(32).toString('base64url');
     const parts = { host, config, targets, directory, token, audit, recorder, waits, records, mainControl };
-    server = createServer({ ...parts, pool, inputs });
+    server = createServer({ ...parts, pool, inputs, mocks });
     const endpoint = await server.listen();
     const handshake = new HandshakeFile(handshakePath);
     const details = handshakeFor(host, endpoint, token);
@@ -205,6 +204,7 @@ interface ServerParts {
   readonly mainControl: MainControl;
   readonly pool: AgentPool;
   readonly inputs: InputRecorder;
+  readonly mocks: NetworkMocks;
 }
 
 function createServer({
@@ -220,6 +220,7 @@ function createServer({
   mainControl,
   pool,
   inputs,
+  mocks,
 }: ServerParts): SocketServer {
   const registry = new TargetRegistry(targets);
   const recordQueries: RecordQueryDeps = { ...records, targets: registry };
@@ -238,6 +239,7 @@ function createServer({
     onControllerClosed: () => {
       pool.release();
       mainControl.restore();
+      void mocks.clear();
     },
   });
   // Read on each session: in Launch mode the bridge starts before Electron has read the app's
@@ -271,11 +273,13 @@ function createServer({
       return ok({ recording: false as const });
     },
     'record.events': (input) => queryRecorded(inputs, registry, input),
+    ...mockHandlers(mocks, registry),
     ...mainControl.handlers,
-    // Undo automation state: focus emulation, dialog stubs.
-    'session.reset': () => {
+    // Undo automation state: focus emulation, dialog stubs, network mocks.
+    'session.reset': async () => {
       pool.release();
       mainControl.restore();
+      await mocks.clear();
       return ok({ reset: true });
     },
   };
@@ -287,44 +291,4 @@ function createServer({
     createSession: () => new RpcSession({ authenticator, sessions, audit, handlers, app, mode: config.mode }),
     onError: () => undefined,
   });
-}
-
-interface RunningParts {
-  readonly endpoint: string;
-  readonly handshake: HandshakeFile;
-  readonly server: SocketServer;
-  readonly targets: ElectronTargetSource;
-  readonly audit: AuditSink;
-  readonly ipc: IpcCapture;
-  readonly mainLogs: MainLogCapture;
-  readonly mainControl: MainControl;
-  readonly mainNetwork: MainNetworkCapture;
-  readonly sourceMaps: WorkerStackMapper | undefined;
-  readonly statePreload: StateHookPreload;
-}
-
-function running(parts: RunningParts): Runtime {
-  const { endpoint, handshake, server, targets, audit, ipc, mainLogs, mainControl, mainNetwork } = parts;
-  const { sourceMaps, statePreload } = parts;
-  const removeHandshake = (): void => {
-    handshake.remove();
-  };
-  process.once('exit', removeHandshake);
-  return {
-    endpoint,
-    handshakePath: handshake.path,
-    close: async () => {
-      process.off('exit', removeHandshake);
-      handshake.remove();
-      mainControl.restore();
-      sourceMaps?.close();
-      mainNetwork.stop();
-      mainLogs.stop();
-      statePreload.stop();
-      ipc.stop();
-      targets.stop();
-      await server.close();
-      audit.close();
-    },
-  };
 }

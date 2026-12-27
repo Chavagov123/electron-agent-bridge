@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { CapabilitySchema, type Capability, type MethodDef } from './method-def.js';
 import { interactMethods } from './methods/interact.js';
 import { mainMethods } from './methods/main.js';
+import { mockMethods } from './methods/mock.js';
 import { observeMethods } from './methods/observe.js';
 import { pageMethods } from './methods/page.js';
 import { recordMethods } from './methods/record.js';
@@ -21,6 +22,7 @@ export const Methods = {
   ...pageMethods,
   ...interactMethods,
   ...observeMethods,
+  ...mockMethods,
   ...stateMethods,
   ...mainMethods,
   ...recordMethods,

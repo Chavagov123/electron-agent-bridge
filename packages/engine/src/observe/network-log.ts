@@ -99,6 +99,8 @@ export class NetworkLog {
   readonly #ring: ByteRing<Stored>;
   readonly #domain: LazyDomain;
   readonly #inFlight = new Map<string, InFlight>();
+  /** Mocked requests not seen by `Network` yet (bounded like the in-flight map). */
+  readonly #mocked = new Map<string, string>();
   #forgotten = 0;
   readonly #onActivate: (() => void) | undefined;
   #activated = false;
@@ -166,6 +168,21 @@ export class NetworkLog {
       ...(end.failed === undefined ? {} : { failed: end.failed }),
       ...(end.encodedBytes === undefined ? {} : { encodedBytes: Math.round(end.encodedBytes) }),
     });
+  }
+
+  /** A mock rule answered this request (CDP `Network` id): its record says so. */
+  markMocked(targetId: string, requestId: string, ruleId: string): void {
+    const key = keyOf(targetId, requestId);
+    const flight = this.#inFlight.get(key);
+    if (flight) {
+      flight.record = { ...flight.record, mocked: ruleId };
+      return;
+    }
+    if (this.#mocked.size >= MAX_IN_FLIGHT) {
+      const oldest = this.#mocked.keys().next().value;
+      if (oldest !== undefined) this.#mocked.delete(oldest);
+    }
+    this.#mocked.set(key, ruleId);
   }
 
   query(query: NetworkQuery = {}): NetworkPage {
@@ -250,6 +267,8 @@ export class NetworkLog {
       this.#inFlight.delete(key);
       this.#store(withResponse(previous.record, redirectResponse), previous.startedAt, timestamp);
     }
+    const mocked = this.#mocked.get(key);
+    if (mocked !== undefined) this.#mocked.delete(key);
     this.#track(key, {
       startedAt: timestamp,
       record: {
@@ -259,6 +278,7 @@ export class NetworkLog {
         method: request.method,
         url: safeUrl(request.url),
         ...(type === undefined ? {} : { resourceType: type }),
+        ...(mocked === undefined ? {} : { mocked }),
       },
     });
   }

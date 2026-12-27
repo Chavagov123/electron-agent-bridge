@@ -1,4 +1,10 @@
-import { ActionSchema, LocatorSchema, WaitConditionSchema } from '@electron-agent-bridge/core';
+import {
+  ActionSchema,
+  LocatorSchema,
+  MOCK_RULE_SHAPE,
+  WaitConditionSchema,
+  hasOneAnswer,
+} from '@electron-agent-bridge/core';
 import { z } from 'zod';
 
 const Name = z.string().min(1).max(200);
@@ -62,6 +68,16 @@ export const STEPS = {
       times: z.number().int().min(1).max(100).optional(),
     }),
   }),
+  /**
+   * Answer matching page requests with a fake response or a network error (as the mock tool), from this
+   * step on: on every page, or only on the step's own `target`. A `reset` step removes the rules.
+   */
+  mock: z.strictObject({
+    ...Common,
+    mock: z
+      .strictObject(MOCK_RULE_SHAPE)
+      .refine(hasOneAnswer, { error: 'pass exactly one of respond or fail' }),
+  }),
   menu: z.strictObject({
     ...Common,
     menu: z.union([z.array(z.string().max(256)).min(1).max(10), z.strictObject({ id: z.string().max(256) })]),
@@ -78,7 +94,7 @@ export const STEPS = {
         .optional(),
     }),
   }),
-  /** Undo automation state (focus emulation, dialog stubs). */
+  /** Undo automation state (focus emulation, dialog stubs, network mocks). */
   reset: z.strictObject({ ...Common, reset: z.literal(true) }),
   /** Save a screenshot into the artifacts directory. */
   screenshot: z.strictObject({

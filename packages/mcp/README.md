@@ -18,8 +18,8 @@ claude mcp add eab -- npx -y @electron-agent-bridge/mcp
 ```
 
 Any MCP host works the same way (command `npx`, args `-y @electron-agent-bridge/mcp`;
-just `eab-mcp` where the package is installed). The agent gets 14 tools: `session`, `targets`,
-`snapshot`, `find`, `act`, `wait_for`, `screenshot`, `logs`, `network`, `ipc`, `state`, `app`, and,
+just `eab-mcp` where the package is installed). The agent gets 15 tools: `session`, `targets`,
+`snapshot`, `find`, `act`, `wait_for`, `screenshot`, `logs`, `network`, `mock`, `ipc`, `state`, `app`, and,
 where the app grants `eval`, `dialogs` and `eval`. When exactly one bridge-enabled app is running, the
 tools join it on their own; with several, or to launch or attach, start with `session`. Joining asks for
 control like `session connect`: if another client (such as the `eab` CLI) controls the app, the server

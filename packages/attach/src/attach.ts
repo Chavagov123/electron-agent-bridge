@@ -22,6 +22,7 @@ import {
   InputRecorder,
   LogBook,
   NetworkLog,
+  NetworkMocks,
   Screenshotter,
   StateHookInstaller,
   StateReader,
@@ -30,6 +31,7 @@ import {
   queryLogs,
   queryNetwork,
   queryRecorded,
+  mockHandlers,
   withDeadline,
   type Clock,
   type Disposable,
@@ -94,6 +96,7 @@ export async function attach(options: AttachOptions): Promise<BridgeClient> {
   const consoleLogs = new ConsoleCollector(logs, SYSTEM_CLOCK);
   const network = new NetworkLog(SYSTEM_CLOCK);
   const inputs = new InputRecorder({ pool, clock: SYSTEM_CLOCK });
+  const mocks = new NetworkMocks({ clock: SYSTEM_CLOCK, network });
   const stateHook = new StateHookInstaller(stateHookSource({ devtoolsShim: false, clickListeners: true }));
   const children = new ChildSessions((child) =>
     watchAll([consoleLogs.watch(child.id, child.transport), network.watch(child.id, child.transport)]),
@@ -106,6 +109,7 @@ export async function attach(options: AttachOptions): Promise<BridgeClient> {
       watchAll([
         consoleLogs.watch(id, transport),
         network.watch(id, transport),
+        mocks.watch(id, transport),
         inputs.watch(id, transport),
         stateHook.watch(transport),
         children.watch(id, transport),
@@ -142,8 +146,10 @@ export async function attach(options: AttachOptions): Promise<BridgeClient> {
       return ok({ recording: false as const });
     },
     'record.events': (input: MethodInput<'record.events'>) => queryRecorded(inputs, targets, input),
-    'session.reset': () => {
+    ...mockHandlers(mocks, targets),
+    'session.reset': async () => {
       pool.release();
+      await mocks.clear();
       return ok({ reset: true });
     },
   };
@@ -159,6 +165,7 @@ export async function attach(options: AttachOptions): Promise<BridgeClient> {
     close: () => {
       closed = true;
       pool.release();
+      // Closing the CDP sessions ends their interception too: the app keeps no mock rules.
       source.stop();
     },
   };

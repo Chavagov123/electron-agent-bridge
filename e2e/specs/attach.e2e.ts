@@ -74,6 +74,29 @@ describe.each(selectedVersions())('Attach mode on Electron %s', (electron) => {
     await expect(bridge.call('app.info', {})).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   });
 
+  it('mocks page requests over the remote debugging port too', async () => {
+    const port = await started();
+    client = await attach({ port });
+    const bridge = client;
+    await waitFor(async () => (await bridge.call('targets.list', {})).data.targets.length > 0, {
+      what: 'pages',
+    });
+    await bridge.call('network.mock.add', {
+      url: '*://orders.invalid/api/orders',
+      respond: { json: [{ id: 1 }, { id: 2 }, { id: 3 }] },
+    });
+    await bridge.call('action.run', {
+      actions: [{ type: 'click', locator: { role: 'button', name: 'Load orders', exact: true } }],
+    });
+    await bridge.call('wait.for', {
+      condition: { kind: 'text', text: 'Loaded 3 order(s)' },
+      timeoutMs: 10_000,
+    });
+    expect((await bridge.call('network.mock.list', {})).data.rules[0]?.hits).toBe(1);
+    await bridge.call('session.reset', {});
+    expect((await bridge.call('network.mock.list', {})).data.rules).toEqual([]);
+  });
+
   it('attaches through MCP only when the operator allows it, and hides main-process tools', async () => {
     const port = await started();
     mcp = await startMcpClient(endpoint!.env);

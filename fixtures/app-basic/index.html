@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://orders.invalid"
     />
     <title>app-basic</title>
     <link rel="stylesheet" href="styles.css" />
@@ -66,6 +66,7 @@
           <div id="overlay" role="note" aria-label="Busy overlay"></div>
         </div>
         <button id="break" type="button">Break things</button>
+        <button id="load-orders" type="button">Load orders</button>
         <div id="spacer"></div>
         <button id="far" type="button">Far button</button>
       </section>

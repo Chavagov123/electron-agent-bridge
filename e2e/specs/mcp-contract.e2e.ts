@@ -65,6 +65,7 @@ describe.each(selectedVersions())('MCP contract and CLI on Electron %s', (electr
       'screenshot',
       'logs',
       'network',
+      'mock',
       'ipc',
       'state',
       'app',

@@ -38,7 +38,8 @@
     showToast('Order deleted');
   });
 
-  // Playground: file pick, HTML5 drag and drop, a failing console + resource load, a far-away button.
+  // Playground: file pick, HTML5 drag and drop, a failing console + resource load, a far-away button,
+  // and a load from a server that does not exist (for network mocks).
   document.getElementById('attachment').addEventListener('change', (event) => {
     showToast(`Attached ${event.target.files[0]?.name ?? 'nothing'}`);
   });
@@ -61,6 +62,20 @@
     document.body.appendChild(image);
   });
   document.getElementById('far').addEventListener('click', () => showToast('Far clicked'));
+  // A server that never answers (.invalid never resolves): only a network mock makes this load succeed.
+  document.getElementById('load-orders').addEventListener('click', async () => {
+    try {
+      const response = await fetch('https://orders.invalid/api/orders');
+      if (!response.ok) {
+        showToast(`Load failed: HTTP ${response.status}`);
+        return;
+      }
+      const list = await response.json();
+      showToast(`Loaded ${list.length} order(s)`);
+    } catch {
+      showToast('Load failed: offline');
+    }
+  });
 
   // Keyboard shortcut: Ctrl/Cmd+S submits the form.
   document.addEventListener('keydown', (event) => {

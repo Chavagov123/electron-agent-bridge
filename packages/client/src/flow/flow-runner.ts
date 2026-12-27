@@ -204,6 +204,7 @@ export function describeStep(step: FlowStep): string {
   if ('wait' in step) return `wait for ${step.wait.kind}`;
   if ('expect' in step) return `expect ${Object.keys(step.expect)[0] ?? ''}`;
   if ('stub' in step) return `stub ${step.stub.method}`;
+  if ('mock' in step) return `mock ${[step.mock.method, step.mock.url].filter(Boolean).join(' ')}`;
   if ('menu' in step) return `menu ${Array.isArray(step.menu) ? step.menu.join(' › ') : step.menu.id}`;
   if ('window' in step) return `window ${step.window.action}`;
   if ('reset' in step) return 'reset';

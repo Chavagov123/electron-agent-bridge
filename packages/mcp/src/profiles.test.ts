@@ -14,10 +14,11 @@ import {
 afterEach(closeClient);
 
 /**
- * Budget for the compact tool list (JSON of tools/list): about 3.5k tokens for all 14 tools. Raised from
- * 12k in 1.2 for annotations, when-to-use and return-shape text (TDQS; see docs/tool-quality.md).
+ * Budget for the compact tool list (JSON of tools/list): about 3.9k tokens for all 15 tools. Raised from
+ * 12k in 1.2 for annotations, when-to-use and return-shape text (TDQS; see docs/tool-quality.md), and to
+ * 15.5k in 1.3 for the mock tool.
  */
-const COMPACT_BUDGET_CHARS = 14_000;
+const COMPACT_BUDGET_CHARS = 15_500;
 
 async function toolListChars(profile: 'compact' | 'full', capabilities: string[] = ['observe']) {
   const client = await connectedClient(
@@ -40,7 +41,7 @@ describe('tool profiles', () => {
   it('keeps the compact tool list within budget, even with eval tools listed', async () => {
     const compact = await toolListChars('compact', ['observe', 'interact', 'eval']);
     const full = await toolListChars('full', ['observe', 'interact', 'eval']);
-    expect(compact.names).toHaveLength(14);
+    expect(compact.names).toHaveLength(15);
     expect(compact.chars, `compact tool list: ${compact.chars} chars`).toBeLessThanOrEqual(
       COMPACT_BUDGET_CHARS,
     );

@@ -67,4 +67,5 @@ Every tool now scores in tier A in both profiles. The lowest compact means are:
 - **The compact list drops `$schema`** from each tool's input schema. Draft 7 is the default, so nothing
   is lost.
 - **The compact budget** in `packages/mcp/src/profiles.test.ts` rose from 12,000 to 14,000 characters,
-  about 3.5k tokens for all 14 tools.
+  about 3.5k tokens for all 14 tools. In 1.3 it rose to 15,500 characters (about 3.9k tokens) for the
+  fifteenth tool, `mock`.

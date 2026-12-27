@@ -59,6 +59,35 @@ describe.each(selectedVersions())('exported Playwright tests on Electron %s', (e
     expect(run.code).toBe(0);
   });
 
+  it('carries mock steps over as Playwright routes', async () => {
+    const { code, warnings } = toPlaywright({
+      name: 'Mocked orders',
+      steps: [
+        {
+          mock: { url: '*://orders.invalid/api/orders', respond: { json: [{ id: 1 }, { id: 2 }] }, times: 1 },
+        },
+        { act: { type: 'click', locator: { role: 'button', name: 'Load orders', exact: true } } },
+        { expect: { text: 'Loaded 2 order(s)' } },
+        { act: { type: 'click', locator: { role: 'button', name: 'Load orders', exact: true } } },
+        { expect: { text: 'Load failed: offline' } },
+      ],
+    });
+    expect(warnings).toEqual([
+      'app: a flow that connects to a running app is launched from EAB_EXECUTABLE and EAB_ARGS (JSON)',
+    ]);
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, 'mock.spec.ts'), code);
+    const run = await playwright(
+      ['mock.spec.ts', '--reporter=line', '--workers=1', `--output=${join(out, 'results')}`],
+      {
+        EAB_EXECUTABLE: electronBinary(electron),
+        EAB_ARGS: JSON.stringify([appBasic]),
+      },
+    );
+    expect(run.output).toMatch(/1 passed/);
+    expect(run.code).toBe(0);
+  });
+
   it('fails when the app does not do what the flow expects', async () => {
     const { code } = toPlaywright({
       name: 'Wrong text',

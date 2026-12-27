@@ -100,6 +100,24 @@ describe('NetworkLog', () => {
     expect(log.query().inFlight).toBe(0);
   });
 
+  it('marks requests a mock rule answered, whether the mark comes before or after the request', () => {
+    const { log, sent, response, finished, failed } = setup();
+    sent('1', 'http://x/api/orders', 1);
+    log.markMocked('wc1', '1', 'm1');
+    response('1', 200);
+    finished('1', 1.01);
+    log.markMocked('wc1', '2', 'm2');
+    sent('2', 'http://x/save', 2);
+    failed('2', 2.01, { errorText: 'net::ERR_CONNECTION_REFUSED' });
+    sent('3', 'http://x/real', 3);
+    finished('3', 3.01);
+    expect(log.query().items.map((record) => [record.url, record.mocked])).toEqual([
+      ['http://x/api/orders', 'm1'],
+      ['http://x/save', 'm2'],
+      ['http://x/real', undefined],
+    ]);
+  });
+
   it('records each redirect hop, failures, blocked and canceled requests, and cache hits', () => {
     const { log, page, sent, response, finished, failed } = setup();
     sent('r', 'http://h/old', 1);

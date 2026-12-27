@@ -15,6 +15,8 @@ hosts), the **`eab` CLI**, and a typed **Node API**, plus **YAML flows** for tes
   response: dialogs, toasts, console errors, failed requests, IPC.
 - **See inside.** IPC on both sides with request/response correlation, renderer and main logs, crashes,
   network metadata, Redux / Zustand / MobX state, application menus, native dialogs.
+- **Fake the server.** Answer page requests with fake responses or network errors to test empty, error,
+  slow and offline states, from an agent or a flow (exported to Playwright as routes).
 - **Safe by default.** Off unless `EAB_ENABLE=1`; refuses packaged builds unless opted in; local socket
   plus token; capability tiers (`eval` never by default); secrets redacted; page content marked
   untrusted for agents.
@@ -51,8 +53,8 @@ npx eab launch ./node_modules/.bin/electron -- .
 
 **For agents:** add the MCP server to your MCP host, e.g.
 `claude mcp add eab -- npx -y @electron-agent-bridge/mcp` (or `npx eab-mcp` where `@electron-agent-bridge/mcp` is installed). The
-agent then has 14 tools: `session`, `targets`, `snapshot`, `find`, `act`, `wait_for`, `screenshot`,
-`logs`, `network`, `ipc`, `state`, `app`, and, where the app grants `eval`, `dialogs` and `eval`.
+agent then has 15 tools: `session`, `targets`, `snapshot`, `find`, `act`, `wait_for`, `screenshot`,
+`logs`, `network`, `mock`, `ipc`, `state`, `app`, and, where the app grants `eval`, `dialogs` and `eval`.
 
 **For tests:**
 
@@ -88,7 +90,7 @@ await app.call('action.run', { actions: [{ type: 'click', locator: { role: 'butt
 | [Modes](docs/modes.md) | Integrated and Launch mode, gates, packaged builds |
 | [Flows](docs/flows.md) | YAML tests and `eab run` |
 | [IPC](docs/ipc.md) | what is recorded, correlation, values policy |
-| [Logs and network](docs/logs-network.md) | sources, custom loggers, network metadata |
+| [Logs and network](docs/logs-network.md) | sources, custom loggers, network metadata, mocking requests |
 | [State](docs/state.md) | `registerState`, the devtools shim, reads, dispatch |
 | [Main control](docs/main-control.md) | windows, menus, dialog stubs, `eval` |
 | [Bundlers](docs/bundlers.md) | electron-vite, Forge, webpack |
