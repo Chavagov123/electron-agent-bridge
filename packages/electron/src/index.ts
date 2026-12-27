@@ -100,6 +100,7 @@ async function start(options: BridgeOptions): Promise<Runtime | undefined> {
         windows: BrowserWindow,
         // MenuItem.click is typed as a bare `Function`; it is called with Electron's own arguments.
         applicationMenu: () => Menu.getApplicationMenu() as unknown as MenuLike | null,
+        menuPrototype: Menu.prototype,
         dialog,
         electron,
         utilityProcess: utilityProcess as unknown as UtilityProcessLike,

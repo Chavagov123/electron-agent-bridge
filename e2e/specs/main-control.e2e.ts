@@ -94,6 +94,64 @@ describe.each(versionModes())('main-process control on Electron %s (%s mode)', (
     });
   });
 
+  it('reads and clicks the context menu the app opens on right-click, as the app shows it', async () => {
+    const bridge = await client(await started(false));
+    expect((await bridge.call('menu.read', { menu: 'context' })).data).toEqual({
+      menu: 'context',
+      open: false,
+      items: [],
+      truncated: false,
+    });
+    await expect(bridge.call('menu.click', { menu: 'context', path: ['Copy'] })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    const rightClick = async (): Promise<void> => {
+      const acted = await bridge.call('action.run', {
+        actions: [{ type: 'click', button: 'right', locator: { role: 'button', name: 'Add to cart' } }],
+      });
+      expect(acted.data.steps[0]?.ok).toBe(true);
+      await waitFor(async () => (await bridge.call('menu.read', { menu: 'context' })).data.open, {
+        what: 'context menu open',
+      });
+    };
+
+    await rightClick();
+    const menu = (await bridge.call('menu.read', { menu: 'context' })).data;
+    expect(menu.items).toEqual([
+      { path: ['Copy'], type: 'normal', enabled: true, visible: true, accelerator: 'CmdOrCtrl+C' },
+      { path: ['Status'], type: 'submenu', enabled: true, visible: true },
+      { path: ['Status', 'Mark paid'], id: 'status.paid', type: 'normal', enabled: true, visible: true },
+      { path: ['Status', 'Mark shipped'], type: 'normal', enabled: false, visible: true },
+      { path: ['Status', 'Urgent'], type: 'checkbox', enabled: true, visible: true, checked: true },
+    ]);
+    await expect(
+      bridge.call('menu.click', { menu: 'context', path: ['Status', 'Mark shipped'] }),
+    ).rejects.toMatchObject({ code: 'DISABLED' });
+    expect(
+      (await bridge.call('menu.click', { menu: 'context', path: ['Status', 'Mark paid'] })).data,
+    ).toEqual({
+      label: 'Mark paid',
+    });
+    expect((await bridge.call('menu.read', { menu: 'context' })).data.open).toBe(false);
+
+    await rightClick();
+    await bridge.call('menu.click', { menu: 'context', path: ['Copy'] });
+    const clicked = await waitFor(
+      async () => {
+        const digest = (await app!.command('digest')).result as { contextClicked: string[] };
+        return digest.contextClicked.length === 2 ? digest.contextClicked : undefined;
+      },
+      { what: 'context menu clicks' },
+    );
+    expect(clicked).toEqual(['Mark paid', 'Copy']);
+    // The application menu reads the same way.
+    const appMenu = (await bridge.call('menu.read', {})).data;
+    expect(appMenu.open).toBe(true);
+    expect(appMenu.items).toContainEqual(
+      expect.objectContaining({ path: ['&File', 'Open…'], id: 'file.open' }) as unknown,
+    );
+  });
+
   it('answers native dialogs from stubs (async and sync), then restores them on reset and on disconnect', async () => {
     const handshake = await started(true);
     const bridge = await client(handshake);
@@ -115,6 +173,7 @@ describe.each(versionModes())('main-process control on Electron %s (%s mode)', (
       opened: [{ canceled: false, filePaths: ['/tmp/a.txt'] }],
       saved: ['/tmp/out.txt'],
       asked: [1],
+      contextClicked: [],
     });
     expect((await app!.command('dialogs-pristine')).result).toBe(false);
     await bridge.call('session.reset', {});

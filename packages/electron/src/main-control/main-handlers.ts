@@ -5,10 +5,11 @@ import { BridgeError, ok } from '@electron-agent-bridge/core';
 import type { App } from 'electron';
 
 import type { MethodHandlers } from '../control/rpc-session.js';
+import { ContextMenus } from './context-menus.js';
 import { DialogStubs } from './dialog-stubs.js';
 import { Downloads, type DownloadSessionLike } from './downloads.js';
 import { evaluateInMain } from './main-eval.js';
-import { clickMenu, type MenuLike } from './menu.js';
+import { clickMenu, menuEntries, type MenuLike } from './menu.js';
 import { controlWindow, windowInfo, type WindowsLike } from './windows.js';
 
 /** The Electron main-process objects main control works on. */
@@ -22,6 +23,8 @@ export interface MainControlHost {
   readonly electronVersion: string;
   /** The default session (valid once the app is ready); without it downloads are not handled. */
   readonly defaultSession?: () => DownloadSessionLike;
+  /** `Menu.prototype`: its `popup` is wrapped to see context menus; without it they are not seen. */
+  readonly menuPrototype?: object;
 }
 
 export interface MainControl {
@@ -30,6 +33,7 @@ export interface MainControl {
     | 'app.info'
     | 'window.control'
     | 'menu.click'
+    | 'menu.read'
     | 'dialog.stub'
     | 'main.eval'
     | 'download.policy'
@@ -39,7 +43,7 @@ export interface MainControl {
   >;
   /** Undo what automation changed in the main process (dialog stubs, download policy and files). */
   restore(): void;
-  /** `restore`, and stop watching downloads. */
+  /** `restore`, and stop watching downloads and context menus. */
   stop(): void;
 }
 
@@ -50,6 +54,12 @@ export function createMainControl(host: MainControlHost): MainControl {
   const downloads =
     defaultSession === undefined ? undefined : new Downloads({ app: host.app, defaultSession });
   downloads?.start();
+  const contextMenus =
+    host.menuPrototype === undefined ? undefined : new ContextMenus(host.menuPrototype, host.windows);
+  contextMenus?.start();
+  const noContextMenus = (): never => {
+    throw new BridgeError('UNSUPPORTED', 'context menus are not watched in this runtime');
+  };
   const noDownloads = (): never => {
     throw new BridgeError('UNSUPPORTED', 'downloads are not watched in this runtime');
   };
@@ -75,7 +85,19 @@ export function createMainControl(host: MainControlHost): MainControl {
             .map(windowInfo),
         }),
       'window.control': (input) => controlWindow(host.windows, input),
-      'menu.click': (input) => clickMenu(host.applicationMenu(), host.windows, input),
+      'menu.click': (input) =>
+        input.menu === 'context'
+          ? (contextMenus ?? noContextMenus()).click(input)
+          : clickMenu(host.applicationMenu(), host.windows, input),
+      'menu.read': (input) => {
+        if (input.menu === 'context') return (contextMenus ?? noContextMenus()).read();
+        const menu = host.applicationMenu();
+        return ok({
+          menu: 'app' as const,
+          open: menu !== null,
+          ...(menu === null ? { items: [], truncated: false } : menuEntries(menu)),
+        });
+      },
       'dialog.stub': (input) => dialogs.stub(input),
       'main.eval': (input) => evaluateInMain({ require: appRequire, electron: host.electron }, input),
       'download.policy': (input) => (downloads ?? noDownloads()).setPolicy(input),
@@ -90,6 +112,7 @@ export function createMainControl(host: MainControlHost): MainControl {
     stop: () => {
       dialogs.restore();
       downloads?.stop();
+      contextMenus?.stop();
     },
   };
 }
