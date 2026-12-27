@@ -1,6 +1,14 @@
 # @electron-agent-bridge/core
 
 
+## 1.3.0
+
+### Minor Changes
+
+- 7605815: Context menus: the bridge sees the right-click menu the app pops up (it still shows as before). The new `menu.read` lists its items, or those of the application menu, and `menu.click` with `menu: "context"` closes the native menu and clicks an item. Through MCP, `app action=menu context=true` lists the open context menu, and with `menuPath` or `menuId` clicks an item; `action=menu` without an item now lists the application menu. Not available in attach mode.
+- 5fb07ab: Downloads: every download is recorded, and a policy decides what happens to the next ones. `save` saves them without a save dialog into a folder the bridge owns, `cancel` cancels them, and `app` (the default) leaves them to the app. An agent can wait for a download to finish and read the file back. Protocol 1.3 adds `download.policy` (`interact`), `download.list`, `download.wait` and `download.read` (`observe`). The MCP `app` tool gains `action=downloads` (with `policy`) and `action=download` (with `read`). Reset and disconnect go back to `app` and delete the saved files. Not available in attach mode.
+- 28b90b4: Network mocking: answer matching page requests with a fake response (status, headers, a text or JSON body) or a network error, optionally after a delay or only a set number of times. The MCP server has a new `mock` tool (add, list, remove, clear), flows have a `mock` step (exported to Playwright as `route`), and protocol 1.3 adds `network.mock.add`, `network.mock.list` and `network.mock.remove` at the `interact` capability. It works in every mode, attach included. Rules cover every page, or one, until removed, until the session resets or until the controlling client disconnects; requests they answered show as `mocked` in `network`. Cross-origin answers get CORS headers for the page's origin. Only data and asset requests (XHR, fetch, images, media, fonts, stylesheets and the like) get fake responses; pages, scripts and workers reach the network unchanged, since a fake one would run code in the app, though a `fail` rule can still block them. Requests of the main process, workers and cross-origin iframes are not mocked.
+
 ## 1.2.0
 
 ### Minor Changes
