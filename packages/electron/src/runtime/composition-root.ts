@@ -38,6 +38,7 @@ import type { UtilityProcessLike } from '../ipc/utility-capture.js';
 import type { MainNetworkCapture, NetLike } from '../network/main-network.js';
 import { queryIpc } from '../ipc/ipc-query.js';
 import { IpcRecorder } from '../ipc/ipc-recorder.js';
+import { startStateHookPreload, type StateHookPreload } from '../state/state-hook-preload.js';
 import { SyncWaits } from '../ipc/sync-waits.js';
 import type { MainLogCapture } from '../logs/main-logs.js';
 import { guardBlockedPages } from './blocked-pages.js';
@@ -133,12 +134,16 @@ export async function startRuntime(host: ElectronHost, config: RuntimeConfig): P
   let server: SocketServer | undefined;
   let audit: AuditSink = NO_AUDIT;
   let ipc: IpcCapture | undefined;
+  let statePreload: StateHookPreload | undefined;
   const mainControl = createMainControl(host);
   try {
     // First: a crash during the rest of the start-up is recorded too.
     mainLogs.start();
     targets.start();
     const directory = prepareEndpointDir();
+    // The state hook before the page's scripts, so stores built at load meet the devtools shim (the CDP
+    // route above still covers iframes and older pages). Before IPC capture wraps ipcMain: its channel is ours.
+    statePreload = startStateHookPreload(host, directory, stateHook.source);
     // Still synchronous: IPC is hooked before the app's own main code registers anything.
     const recorder = new IpcRecorder({ valueChannels: config.ipcValueChannels });
     const waits = new SyncWaits();
@@ -171,12 +176,14 @@ export async function startRuntime(host: ElectronHost, config: RuntimeConfig): P
     return running({
       ...{ endpoint, handshake, server, targets, audit, ipc, mainLogs, mainControl, mainNetwork },
       sourceMaps,
+      statePreload,
     });
   } catch (error) {
     sourceMaps?.close();
     mainNetwork.stop();
     mainControl.restore();
     mainLogs.stop();
+    statePreload?.stop();
     ipc?.stop();
     targets.stop();
     await server?.close();
@@ -293,11 +300,12 @@ interface RunningParts {
   readonly mainControl: MainControl;
   readonly mainNetwork: MainNetworkCapture;
   readonly sourceMaps: WorkerStackMapper | undefined;
+  readonly statePreload: StateHookPreload;
 }
 
 function running(parts: RunningParts): Runtime {
   const { endpoint, handshake, server, targets, audit, ipc, mainLogs, mainControl, mainNetwork } = parts;
-  const { sourceMaps } = parts;
+  const { sourceMaps, statePreload } = parts;
   const removeHandshake = (): void => {
     handshake.remove();
   };
@@ -312,6 +320,7 @@ function running(parts: RunningParts): Runtime {
       sourceMaps?.close();
       mainNetwork.stop();
       mainLogs.stop();
+      statePreload.stop();
       ipc.stop();
       targets.stop();
       await server.close();

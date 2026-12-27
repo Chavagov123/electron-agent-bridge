@@ -16,6 +16,8 @@ import {
 
 /** Reserved for the preload's uplink to main; never recorded or listed. */
 export const UPLINK_CHANNEL = '__eab:uplink';
+/** The state-hook preload's request (src/preload/state-hook.ts): the bridge's own, never recorded. */
+export const STATE_HOOK_CHANNEL = '__eab:state-hook';
 
 /** Channels Electron and Chromium use themselves. */
 const INTERNAL_PREFIXES = /^(?:ELECTRON_|BROWSER_|CHROME_|RENDERER_|GUEST_|IMPORT_SHARED_TEXTURE|-)/;
@@ -120,7 +122,7 @@ export class IpcRecorder implements IpcFeed {
 
   /** Store one message; returns its sequence number (undefined for our own uplink or an oversized item). */
   record(input: IpcRecord): number | undefined {
-    if (input.channel === UPLINK_CHANNEL) return undefined;
+    if (input.channel === UPLINK_CHANNEL || input.channel === STATE_HOOK_CHANNEL) return undefined;
     const internal = this.isInternal(input.channel);
     inferFrom(this.#catalogue(input.channel, input.kind, internal), input);
     const values = this.#withValues.some((matches) => matches(input.channel));

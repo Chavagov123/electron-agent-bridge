@@ -12,6 +12,11 @@ export class StateHookInstaller {
     this.#source = source;
   }
 
+  /** The configured hook (the Electron runtime also runs it from a session preload, before page scripts). */
+  get source(): string {
+    return this.#source;
+  }
+
   watch(transport: CdpTransport): Disposable {
     if (transport.attached) this.install(transport);
     return transport.onAttach(() => {
