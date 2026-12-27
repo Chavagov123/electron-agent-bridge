@@ -14,7 +14,8 @@ hosts), the **`eab` CLI**, and a typed **Node API**, plus **YAML flows** for tes
   auto-waiting and errors that say why (`OCCLUDED by dialog "Confirm"`), plus what the app did in
   response: dialogs, toasts, console errors, failed requests, IPC.
 - **See inside.** IPC on both sides with request/response correlation, renderer and main logs, crashes,
-  network metadata, Redux / Zustand / MobX state, application menus, native dialogs.
+  network metadata, Redux / Zustand / MobX state, application menus, native dialogs, downloads (saved
+  without a save dialog and read back).
 - **Fake the server.** Answer page requests with fake responses or network errors to test empty, error,
   slow and offline states, from an agent or a flow (exported to Playwright as routes).
 - **Safe by default.** Off unless `EAB_ENABLE=1`; refuses packaged builds unless opted in; local socket
@@ -92,7 +93,7 @@ await app.call('action.run', { actions: [{ type: 'click', locator: { role: 'butt
 | [IPC](docs/ipc.md) | what is recorded, correlation, values policy |
 | [Logs and network](docs/logs-network.md) | sources, custom loggers, network metadata, mocking requests |
 | [State](docs/state.md) | `registerState`, the devtools shim, reads, dispatch |
-| [Main control](docs/main-control.md) | windows, menus, dialog stubs, `eval` |
+| [Main control](docs/main-control.md) | windows, menus, downloads, dialog stubs, `eval` |
 | [Bundlers](docs/bundlers.md) | electron-vite, Forge, webpack |
 | [Security](docs/security.md) | threat model and capabilities; [SECURITY.md](SECURITY.md) for reports |
 | [Architecture](docs/architecture.md) | packages, data flow, design decisions (ADRs) |

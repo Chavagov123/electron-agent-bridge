@@ -77,6 +77,16 @@
     }
   });
 
+  // Downloads the orders as a CSV file (a blob link with a `download` name).
+  document.getElementById('export-csv').addEventListener('click', () => {
+    const csv = 'id,customer,total\n1,Ada,12.50\n2,Lin,7.25\n';
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    link.download = 'orders.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  });
+
   // Keyboard shortcut: Ctrl/Cmd+S submits the form.
   document.addEventListener('keydown', (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {

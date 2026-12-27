@@ -119,6 +119,17 @@ export {
   type MockResponse,
   type MockRule,
 } from './protocol/methods/mock.js';
+export {
+  DOWNLOAD_POLICIES,
+  DOWNLOAD_STATES,
+  DownloadPolicySchema,
+  DownloadSchema,
+  MAX_DOWNLOADS,
+  MAX_DOWNLOAD_READ_BYTES,
+  MAX_DOWNLOAD_WAIT_MS,
+  type Download,
+  type DownloadPolicy,
+} from './protocol/methods/download.js';
 export { LineDecoder, MAX_LINE_CHARS, encodeLine } from './protocol/ndjson.js';
 export {
   LAUNCH_OPTIONS_ENV,
