@@ -1,6 +1,21 @@
 # @electron-agent-bridge/client
 
 
+## 1.3.0
+
+### Minor Changes
+
+- 28b90b4: Network mocking: answer matching page requests with a fake response (status, headers, a text or JSON body) or a network error, optionally after a delay or only a set number of times. The MCP server has a new `mock` tool (add, list, remove, clear), flows have a `mock` step (exported to Playwright as `route`), and protocol 1.3 adds `network.mock.add`, `network.mock.list` and `network.mock.remove` at the `interact` capability. It works in every mode, attach included. Rules cover every page, or one, until removed, until the session resets or until the controlling client disconnects; requests they answered show as `mocked` in `network`. Cross-origin answers get CORS headers for the page's origin. Only data and asset requests (XHR, fetch, images, media, fonts, stylesheets and the like) get fake responses; pages, scripts and workers reach the network unchanged, since a fake one would run code in the app, though a `fail` rule can still block them. Requests of the main process, workers and cross-origin iframes are not mocked.
+
+### Patch Changes
+
+- Updated dependencies [7605815]
+- Updated dependencies [593a79a]
+- Updated dependencies [5fb07ab]
+- Updated dependencies [28b90b4]
+  - @electron-agent-bridge/core@1.3.0
+  - @electron-agent-bridge/electron@1.3.0
+
 ## 1.2.0
 
 ### Minor Changes
