@@ -36,6 +36,11 @@ Mocking uses CDP `Fetch` at the request stage, managed by `NetworkMocks` in the 
   `fetch` would reject the fake answer.
 - **Visibility:** requests a rule answered carry `mocked: <rule id>` in `network.query`.
 - **Lifetime:** rules are cleared on `session.reset` and when the controlling client disconnects.
+- **No code:** fake responses go only to data and asset requests (`XHR`, `Fetch`, `Image`, `Media`,
+  `Font`, `Stylesheet`, `TextTrack`, `EventSource`, `Ping`, `CSPViolationReport`). A page, script or
+  worker request a `respond` rule matches continues to the network. A fake one would run code in the
+  app, in a renderer that may have Node or privileged IPC, and running code needs `eval`. `fail` rules
+  apply to every type.
 - **Never leaves a request paused:** a paused request no rule answers, or one whose answer fails, is
   continued.
 
@@ -49,5 +54,6 @@ app's context or on one page.
   functions, which belongs under `eval`; it is left for later.
 - A request the page's Content Security Policy blocks never reaches the network, so no rule sees it.
 - While rules are live, every matching request makes a round trip to the bridge before it is answered.
-- Mocking sits at `interact`, not `eval`: a rule changes only what the page receives; it runs no code and
-  reads no data.
+- Mocking sits at `interact`, not `eval`: a rule changes only the data and assets a page receives, never
+  its documents, scripts or workers, so it runs no code and reads no data. Mocking scripts and pages
+  could come later under `eval`.

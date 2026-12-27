@@ -10,6 +10,8 @@ import { z } from 'zod';
 import type { CdpTransport, Disposable } from '../ports/cdp-transport.js';
 import type { Clock } from '../ports/clock.js';
 import {
+  ANSWERABLE_TYPES,
+  answerable,
   answerOf,
   byteLength,
   capitalised,
@@ -110,6 +112,17 @@ export class NetworkMocks {
       throw new BridgeError('BUDGET_EXCEEDED', `at most ${MAX_MOCK_RULES} mock rules at once`, {
         hint: 'Remove rules you no longer need (network.mock.remove).',
       });
+    }
+    if (
+      params.respond !== undefined &&
+      params.resourceType !== undefined &&
+      !answerable(params.resourceType)
+    ) {
+      throw new BridgeError(
+        'INVALID_PARAMS',
+        `a rule cannot answer ${params.resourceType} requests with a response; it can fail them`,
+        { hint: `Fake responses are for data and assets: ${[...ANSWERABLE_TYPES].join(', ')}.` },
+      );
     }
     const answer = answerOf(params);
     const id = `m${this.#next++}`;
@@ -258,7 +271,11 @@ export class NetworkMocks {
         rule.url(paused.request.url) &&
         (rule.info.method === undefined || rule.info.method === upper) &&
         // A preflight's own type is `Preflight`: the rule's type is about the request it clears.
-        (preflight || rule.info.resourceType === undefined || rule.info.resourceType.toLowerCase() === type),
+        (preflight ||
+          rule.info.resourceType === undefined ||
+          rule.info.resourceType.toLowerCase() === type) &&
+        // Never a fake page, script or worker: that would run code in the app (docs/adr/0013).
+        (preflight || rule.answer.kind === 'fail' || (type !== undefined && answerable(type))),
     );
   }
 }

@@ -99,3 +99,25 @@ function base64(text: string): string {
   }
   return btoa(binary);
 }
+
+/**
+ * Request types a rule may answer with a response: data and assets, which run no code. Documents,
+ * scripts, workers and anything else continue to the network (they can still be failed): a fake one
+ * would run code in the app, which only `eval` allows. Lower case, as compared.
+ */
+export const ANSWERABLE_TYPES: ReadonlySet<string> = new Set([
+  'xhr',
+  'fetch',
+  'image',
+  'media',
+  'font',
+  'stylesheet',
+  'texttrack',
+  'eventsource',
+  'ping',
+  'cspviolationreport',
+]);
+
+export function answerable(resourceType: string): boolean {
+  return ANSWERABLE_TYPES.has(resourceType.toLowerCase());
+}

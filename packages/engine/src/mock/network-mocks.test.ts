@@ -61,6 +61,39 @@ const decoded = (params: object | undefined) =>
 const ORDERS: MockAddParams = { url: '*/api/orders*', respond: { json: [{ id: 1, name: 'Grâce' }] } };
 
 describe('NetworkMocks', () => {
+  it('never answers a page, script or worker with a fake response (it would run code), but can fail one', async () => {
+    const { mocks, mocked } = setup();
+    const transport = page();
+    mocks.watch('wc1', transport);
+    await mocks.add({ url: '*', respond: { body: 'alert(1)' } });
+    const script = pause(transport, { url: 'https://app.test/app.js' }, 'Script');
+    const document = pause(transport, { url: 'https://app.test/' }, 'Document');
+    const worker = pause(transport, { url: 'https://app.test/w.js' }, 'Other');
+    const image = pause(transport, { url: 'https://app.test/logo.png' }, 'Image');
+    await settle();
+    expect(
+      answers(transport).map((call) => [call.method, (call.params as { requestId: string }).requestId]),
+    ).toEqual([
+      ['Fetch.continueRequest', script],
+      ['Fetch.continueRequest', document],
+      ['Fetch.continueRequest', worker],
+      ['Fetch.fulfillRequest', image],
+    ]);
+    expect(mocked).toHaveLength(1);
+    await expect(
+      mocks.add({ url: '*', resourceType: 'Script', respond: { body: 'x' } }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_PARAMS',
+    });
+    await mocks.add({ url: '*.js', resourceType: 'Script', fail: 'blockedByClient' });
+    const blocked = pause(transport, { url: 'https://app.test/app.js' }, 'Script');
+    await settle();
+    expect(answers(transport).at(-1)).toMatchObject({
+      method: 'Fetch.failRequest',
+      params: { requestId: blocked, errorReason: 'BlockedByClient' },
+    });
+  });
+
   it('pauses nothing while there are no rules', () => {
     const { mocks } = setup();
     const transport = page();

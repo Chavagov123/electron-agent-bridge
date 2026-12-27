@@ -137,6 +137,11 @@ The MCP tool is `mock`; the protocol methods are `network.mock.add`, `network.mo
   `connectionFailed`, `nameNotResolved`, `internetDisconnected`, `addressUnreachable` or
   `blockedByClient`. `delayMs` (up to 30 s) waits before answering; `times` stops the rule after that
   many requests.
+- **Only data and assets get fake responses:** `XHR`, `Fetch`, `Image`, `Media`, `Font`,
+  `Stylesheet`, `TextTrack`, `EventSource`, `Ping` and `CSPViolationReport` requests. Pages, scripts,
+  workers and other requests a rule matches reach the network unchanged, because a fake one would run
+  code in the app, which needs `eval`. A `fail` rule can still block them. A `respond` rule naming
+  such a `resourceType` is refused.
 - **Order:** the newest matching rule answers. A request no rule matches reaches the network unchanged.
 - **CORS:** a cross-origin answer gets `Access-Control-Allow-Origin` for the page's origin unless the rule
   sets its own, and preflights of mocked requests are answered, so the page's `fetch` accepts it.
