@@ -1,6 +1,6 @@
 # Main-process control
 
-The `app` tool (`app.info`, `window.control`, `menu.click`), and, only where the app grants the `eval`
+The `app` tool (`app.info`, `window.control`, `menu.click`, `menu.read`, downloads), and, only where the app grants the `eval`
 capability, the `dialogs` and `eval` tools (`dialog.stub`, `main.eval`).
 
 ## App, windows, menus (capabilities `observe` / `interact`)
@@ -13,6 +13,27 @@ capability, the `dialogs` and `eval` tools (`dialog.stub`, `main.eval`).
   `&`, trailing `…`/`...` and case are ignored). The item's own click handler runs with the focused
   window, as for a user. Disabled or hidden items (or menus on the way) fail with `DISABLED` / `HIDDEN`;
   a missing one with `NOT_FOUND` listing the items that exist there.
+- **`menu.read`** (1.3): every item of the application menu, depth first, with its label path, `id`,
+  type, enabled, visible, checked (checkboxes and radios) and accelerator. Separators are left out; at
+  most 500 items.
+
+### Context menus (1.3)
+
+Apps build right-click menus in the main process (`webContents.on('context-menu')`, then
+`menu.popup()`), so they are not in the page and `snapshot` cannot see them. The bridge wraps
+`Menu.prototype.popup` and delegates: the menu still shows as before, and the bridge remembers the one
+open until it closes.
+
+1. Right-click the element with `action.run` (`click` with `button: "right"`), or `act` through MCP.
+2. `menu.read` with `menu: "context"` lists its items (`open: false` when none is open).
+3. `menu.click` with `menu: "context"` and an `id` or label path closes the native menu, then runs the
+   item's click handler with the menu's window, as for a user. The same `DISABLED`, `HIDDEN` and
+   `NOT_FOUND` rules apply; with no menu open it fails with `NOT_FOUND`.
+
+Through MCP: `app action=menu context=true` lists the open menu, and adding `menuPath` or `menuId`
+clicks an item. Without `context`, the same works for the application menu. A menu shown other ways
+(a tray icon's `popUpContextMenu`) is not seen. Attach mode has no context menus, because it has no
+code in the main process.
 
 ## Downloads (1.3)
 

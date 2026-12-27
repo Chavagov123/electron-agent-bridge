@@ -13,7 +13,7 @@ const { BrowserWindow, Menu, dialog } = require('electron');
 const { createFixtureWindow, handleCommands, runFixture } = require('@eab-fixtures/fixture-kit');
 
 // What the app did, for the tests: answers it got from dialogs, windows it opened.
-const digest = { opened: [], saved: [], asked: [] };
+const digest = { opened: [], saved: [], asked: [], contextClicked: [] };
 const pristine = {
   showOpenDialog: dialog.showOpenDialog,
   showOpenDialogSync: dialog.showOpenDialogSync,
@@ -66,9 +66,31 @@ function buildMenu(window) {
   ]);
 }
 
+// A right-click menu, built per click as apps do; the labels clicked go into the digest.
+function contextMenu() {
+  const clicked = (label) => () => {
+    digest.contextClicked.push(label);
+  };
+  return Menu.buildFromTemplate([
+    { label: 'Copy', accelerator: 'CmdOrCtrl+C', click: clicked('Copy') },
+    { type: 'separator' },
+    {
+      label: 'Status',
+      submenu: [
+        { id: 'status.paid', label: 'Mark paid', click: clicked('Mark paid') },
+        { label: 'Mark shipped', enabled: false, click: clicked('Mark shipped') },
+        { label: 'Urgent', type: 'checkbox', checked: true, click: clicked('Urgent') },
+      ],
+    },
+  ]);
+}
+
 runFixture(async () => {
   const window = await createFixtureWindow({ file: path.join(__dirname, 'index.html'), name: 'app-state' });
   Menu.setApplicationMenu(buildMenu(window));
+  window.webContents.on('context-menu', () => {
+    contextMenu().popup({ window });
+  });
   handleCommands({
     digest: () => digest,
     // Dialog functions are Electron's own again (stubs restored).

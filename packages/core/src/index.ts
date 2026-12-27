@@ -130,6 +130,7 @@ export {
   type Download,
   type DownloadPolicy,
 } from './protocol/methods/download.js';
+export { MAX_MENU_ENTRIES } from './protocol/methods/main.js';
 export { LineDecoder, MAX_LINE_CHARS, encodeLine } from './protocol/ndjson.js';
 export {
   LAUNCH_OPTIONS_ENV,

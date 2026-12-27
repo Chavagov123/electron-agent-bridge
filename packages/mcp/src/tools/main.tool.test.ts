@@ -119,8 +119,8 @@ describe('app tool', () => {
     expect((await callText(client, 'app', { action: 'window' })).text).toContain(
       'needs `windowAction` and one of `window` or `target`',
     );
-    expect((await callText(client, 'app', { action: 'menu' })).text).toContain(
-      'exactly one of menuId or menuPath',
+    expect((await callText(client, 'app', { action: 'menu', menuId: 'a', menuPath: ['A'] })).text).toContain(
+      'one of menuId or menuPath, not both',
     );
     expect((await callText(client, 'app', { action: 'window', window: 3, windowAction: 'close' })).text).toBe(
       'Window 3: close done.\nclosed',
@@ -171,6 +171,50 @@ describe('app tool', () => {
     });
     expect((await callText(client, 'app', { action: 'info' })).text).toContain('packaged)\n');
     expect((await callText(client, 'app', { action: 'info' })).text).toContain('No windows.');
+  });
+
+  it('lists the open context menu and clicks an item in it', async () => {
+    const client = await connectedWith({
+      'menu.read': {
+        data: {
+          menu: 'context',
+          open: true,
+          truncated: false,
+          items: [
+            { path: ['Copy'], type: 'normal', enabled: true, visible: true, accelerator: 'CmdOrCtrl+C' },
+            { path: ['Hidden'], type: 'normal', enabled: true, visible: false },
+            { path: ['Status'], type: 'submenu', enabled: true, visible: true },
+            { path: ['Status', 'Mark paid'], id: 'paid', type: 'normal', enabled: true, visible: true },
+            { path: ['Status', 'Shipped'], type: 'checkbox', enabled: false, visible: true, checked: true },
+          ],
+        },
+        limitations: [],
+      },
+      'menu.click': { data: { label: 'Mark paid' }, limitations: [] },
+    });
+    expect((await callText(client, 'app', { action: 'menu', context: true })).text).toBe(
+      'Context menu:\n<untrusted-page-content>\nCopy (CmdOrCtrl+C)\nStatus (submenu)\n' +
+        '  Mark paid (id paid)\n  Shipped (disabled, checked)\n</untrusted-page-content>',
+    );
+    expect(
+      (await callText(client, 'app', { action: 'menu', context: true, menuPath: ['Status', 'Mark paid'] }))
+        .text,
+    ).toBe('Clicked menu item "Mark paid".');
+    await callText(client, 'app', { action: 'menu', menuId: 'x' });
+    expect(calls.map(({ method, params }) => [method, params])).toEqual([
+      ['menu.read', { menu: 'context' }],
+      ['menu.click', { path: ['Status', 'Mark paid'], menu: 'context' }],
+      ['menu.click', { id: 'x' }],
+    ]);
+  });
+
+  it('says when no context menu is open', async () => {
+    const client = await connectedWith({
+      'menu.read': { data: { menu: 'context', open: false, truncated: false, items: [] }, limitations: [] },
+    });
+    expect((await callText(client, 'app', { action: 'menu', context: true })).text).toContain(
+      'No context menu is open',
+    );
   });
 
   it('sets the download policy, lists downloads, waits for one and reads it', async () => {

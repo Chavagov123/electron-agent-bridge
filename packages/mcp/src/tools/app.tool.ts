@@ -20,12 +20,12 @@ export const appTool = defineTool({
   annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   requiresFeature: 'mainControl',
   description:
-    'The app’s main process. action=info (read-only) returns versions, platform and windows; action=window ' +
-    'runs a windowAction on a window, by its id from info or the `target` page it shows (close cannot be ' +
-    'undone); action=menu clicks an application-menu item by id or label path and runs whatever it does; ' +
-    'action=downloads lists downloads; `policy` sets what happens to the next ones (save: into a bridge ' +
-    'folder, no dialog); action=download waits for the next to finish, `read` adds its text. For page ' +
-    'content use snapshot and act; for anything else in main, eval.',
+    'The app’s main process. action=info returns versions and windows; action=window runs a ' +
+    'windowAction on a window, by its id from info or the `target` page it shows (close cannot be undone); ' +
+    'action=menu clicks a menu item by id or label path, or lists the items; context=true: the open ' +
+    'right-click menu (open it with act, button "right"); action=downloads lists downloads, `policy` sets ' +
+    'the next ones’ fate (save: to a bridge folder, no dialog); action=download waits for the next to ' +
+    'finish, `read` adds its text. For page content use snapshot and act; for anything else in main, eval.',
   inputSchema: {
     action: z.enum(['info', 'window', 'menu', 'downloads', 'download']),
     window: z.number().int().optional().describe('Window id (from info) for action=window.'),
@@ -43,6 +43,7 @@ export const appTool = defineTool({
       .optional(),
     menuId: z.string().max(256).optional(),
     menuPath: z.array(z.string().max(256)).min(1).max(10).optional().describe('e.g. ["File", "Open…"]'),
+    context: z.boolean().optional().describe('action=menu: the open context menu, not the application menu.'),
     policy: z
       .enum(DOWNLOAD_POLICIES)
       .optional()
@@ -61,7 +62,8 @@ export const appTool = defineTool({
       .optional(),
     bounds: z.looseObject({}).optional().describe('x, y, width, height.'),
     menuId: z.string().optional(),
-    menuPath: z.array(z.string()).optional().describe('e.g. ["File", "Open…"]'),
+    menuPath: z.array(z.string()).optional(),
+    context: z.boolean().optional(),
     policy: z.enum(DOWNLOAD_POLICIES).optional(),
     downloadId: z.string().optional(),
     url: z.string().optional(),
@@ -116,19 +118,47 @@ export const appTool = defineTool({
 
 type Client = Awaited<ReturnType<SessionManager['current']>>;
 
-/** action=menu: click an application-menu item by id or label path. */
+/** action=menu: click a menu item by id or label path, or list the menu's items when none is given. */
 async function clickMenuItem(
   client: Client,
-  input: { menuId?: string | undefined; menuPath?: string[] | undefined },
+  input: { menuId?: string | undefined; menuPath?: string[] | undefined; context?: boolean | undefined },
 ): Promise<string> {
-  if ((input.menuId === undefined) === (input.menuPath === undefined)) {
-    throw new BridgeError('INVALID_PARAMS', 'action=menu needs exactly one of menuId or menuPath');
+  const menu = input.context === true ? 'context' : 'app';
+  if (input.menuId === undefined && input.menuPath === undefined) {
+    const { data } = await client.call('menu.read', { menu });
+    if (!data.open) {
+      return menu === 'context'
+        ? 'No context menu is open. Right-click an element with act (button "right") first.'
+        : 'The app has no application menu.';
+    }
+    const lines = data.items.filter((entry) => entry.visible).map(renderMenuEntry);
+    const cut = data.truncated ? '\n(more items not shown)' : '';
+    return `${menu === 'context' ? 'Context menu' : 'Application menu'}:\n${untrusted(lines.join('\n'))}${cut}`;
   }
-  const result = await client.call(
-    'menu.click',
-    input.menuId === undefined ? { path: input.menuPath ?? [] } : { id: input.menuId },
-  );
+  if (input.menuId !== undefined && input.menuPath !== undefined) {
+    throw new BridgeError('INVALID_PARAMS', 'action=menu takes one of menuId or menuPath, not both');
+  }
+  const result = await client.call('menu.click', {
+    ...(input.menuId === undefined ? { path: input.menuPath ?? [] } : { id: input.menuId }),
+    // Only when needed: a 1.2 runtime knows no `menu`.
+    ...(menu === 'context' ? { menu } : {}),
+  });
   return `Clicked menu item ${JSON.stringify(result.data.label)}.${renderLimitations(result.limitations)}`;
+}
+
+type MenuEntry = MethodData<'menu.read'>['items'][number];
+
+/** One item, indented by depth: `  Open… (id file.open, Ctrl+O)`. */
+function renderMenuEntry(entry: MenuEntry): string {
+  const flags = [
+    entry.id === undefined ? undefined : `id ${entry.id}`,
+    entry.accelerator,
+    entry.enabled ? undefined : 'disabled',
+    entry.checked === true ? 'checked' : undefined,
+    entry.type === 'submenu' ? 'submenu' : undefined,
+  ].filter((flag) => flag !== undefined);
+  const label = entry.path.at(-1) ?? '';
+  return `${'  '.repeat(entry.path.length - 1)}${label}${flags.length === 0 ? '' : ` (${flags.join(', ')})`}`;
 }
 
 /** action=downloads: set the policy when given, then list. */

@@ -76,7 +76,7 @@ defends against:
 
 | Capability | Methods |
 |---|---|
-| `observe` | targets, snapshot, find, screenshot, wait_for, logs, network, ipc, state read, app info, downloads (list, wait, read) |
+| `observe` | targets, snapshot, find, screenshot, wait_for, logs, network, ipc, state read, app info, menu read, downloads (list, wait, read) |
 | `interact` | act, state dispatch, window control, menu click, network mocks, download policy |
 | `eval` | main-process evaluation, dialog stubs |
 
