@@ -4,6 +4,7 @@ import { dialogsTool, evalTool } from './eval.tool.js';
 import { findTool } from './find.tool.js';
 import { ipcTool } from './ipc.tool.js';
 import { logsTool } from './logs.tool.js';
+import { mockTool } from './mock.tool.js';
 import { networkTool } from './network.tool.js';
 import { screenshotTool } from './screenshot.tool.js';
 import { sessionTool } from './session.tool.js';
@@ -24,6 +25,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   screenshotTool,
   logsTool,
   networkTool,
+  mockTool,
   ipcTool,
   stateTool,
   appTool,

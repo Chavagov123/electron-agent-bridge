@@ -50,9 +50,10 @@ Every step can have `name`, `target` (page id or name; the flow-level `target` i
 | `wait: <condition>` | the `wait_for` conditions: element, text, url, ipc, networkIdle, state |
 | `expect: <check>` | a check (below) |
 | `stub: { method, response, times }` | answer native dialogs (needs `eval`) |
+| `mock: { url, method, resourceType, respond \| fail, delayMs, times }` | answer matching page requests with a fake response or a network error from here on ([mocking](logs-network.md#mocking-requests-13)); every page unless the step names a `target` |
 | `menu: [File, Open…]` or `menu: { id: file.open }` | click an application-menu item (waits for it to exist, up to the step timeout) |
 | `window: { action, id, bounds }` | focus, show, hide, minimize, maximize, restore, close, setBounds (default: the step's page's window) |
-| `reset: true` | undo automation state (focus emulation, dialog stubs) |
+| `reset: true` | undo automation state (focus emulation, dialog stubs, network mocks) |
 | `screenshot: { file }` | save a screenshot into the artifacts directory |
 
 ## Checks
@@ -111,7 +112,8 @@ eab export login.flow.yaml --playwright --out login.spec.ts
 
 The flow becomes a Playwright test for Electron (`_electron.launch`) that runs without the bridge:
 locators map to `getByRole`/`getByText`/`locator`, checks to web-first assertions (`toBeVisible`,
-`toHaveURL`…), menus, dialog stubs and window steps to `app.evaluate`. A flow that connects to a
+`toHaveURL`…), menus, dialog stubs and window steps to `app.evaluate`, mock steps to `route` on the
+app's context (or on the step's page). A flow that connects to a
 running app is launched from `EAB_EXECUTABLE` and `EAB_ARGS` (a JSON array). What only the bridge can
 do — IPC and store checks, refs, `continueOnError`, stub counts — becomes a comment and a warning.
 From code: `toPlaywright(flow)` returns `{ code, warnings }`.

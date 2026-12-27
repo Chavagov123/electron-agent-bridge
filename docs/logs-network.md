@@ -115,3 +115,42 @@ attaches to them automatically (without pausing them) and records their console 
 under ids like `wc3:w1` (worker), `wc3:s2` (service worker) and `wc3:f4` (iframe). Workers and service
 workers are also listed by `targets` (kinds `worker` and `serviceWorker`); they have no page, so
 snapshots and actions refuse them. Cross-site iframes are not part of their page's snapshot yet.
+
+### Mocking requests (1.3)
+
+Rules answer matching page requests with a fake response or a network error instead of the network, so an
+agent or a flow can see how the app handles an empty list, a server error, a slow or a dropped request.
+The MCP tool is `mock`; the protocol methods are `network.mock.add`, `network.mock.list` and
+`network.mock.remove` (capability `interact`); flows have a `mock` step (see [flows](flows.md)).
+
+```json
+{ "url": "*api/orders*", "method": "GET", "respond": { "status": 200, "json": [] } }
+{ "url": "*api/orders/save", "fail": "connectionRefused", "delayMs": 2000, "times": 1 }
+```
+
+- **Matching:** `url` is a glob over the whole URL (`*` any run, `?` one character). `method`,
+  `resourceType` (`Fetch`, `XHR`, `Document`, `Script`, `Image`…) and `target` narrow it. Without
+  `target`, the rule covers every page, new ones included.
+- **Answers:** `respond` takes `status` (default 200), `headers`, `contentType` and a `body` (text) or
+  `json` (any JSON value), at most 1 MB. `fail` takes a network error: `failed`, `aborted`, `timedOut`,
+  `accessDenied`, `connectionClosed`, `connectionReset`, `connectionRefused`, `connectionAborted`,
+  `connectionFailed`, `nameNotResolved`, `internetDisconnected`, `addressUnreachable` or
+  `blockedByClient`. `delayMs` (up to 30 s) waits before answering; `times` stops the rule after that
+  many requests.
+- **Only data and assets get fake responses:** `XHR`, `Fetch`, `Image`, `Media`, `Font`,
+  `Stylesheet`, `TextTrack`, `EventSource`, `Ping` and `CSPViolationReport` requests. Pages, scripts,
+  workers and other requests a rule matches reach the network unchanged, because a fake one would run
+  code in the app, which needs `eval`. A `fail` rule can still block them. A `respond` rule naming
+  such a `resourceType` is refused.
+- **Order:** the newest matching rule answers. A request no rule matches reaches the network unchanged.
+- **CORS:** a cross-origin answer gets `Access-Control-Allow-Origin` for the page's origin unless the rule
+  sets its own, and preflights of mocked requests are answered, so the page's `fetch` accepts it.
+- **Visible:** `network` lists each answered request with `mocked m1` (`mocked` in JSON); `mock list`
+  shows how often each rule fired.
+- **Lifetime:** rules last until removed, until `session.reset`, or until the controlling client
+  disconnects. At most 100 at a time.
+
+Only page requests are mocked: requests of the main process, of workers and of cross-origin iframes are
+not, and a request the page's Content Security Policy blocks never reaches the network at all. While
+rules are live, matching requests make a round trip to the bridge; with none, nothing is intercepted.
+How it works: [ADR-0013](adr/0013-network-mocking.md).

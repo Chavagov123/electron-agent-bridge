@@ -19,6 +19,7 @@ describe('MCP server', () => {
       'screenshot',
       'logs',
       'network',
+      'mock',
       'ipc',
       'state',
       'app',

@@ -60,6 +60,15 @@ const HANDLERS: { [K in StepKindKey]: Handler<K> } = {
   wait: (step, context) => wait(context, step.wait).then(none),
   expect: (step, context) => expectThat(context, step.expect).then(none),
   stub: (step, context) => context.client.call('dialog.stub', { ...step.stub }, rpcOf(context)).then(none),
+  // Every page unless the step itself names one: the flow's default page is for actions, not for rules.
+  mock: (step, context) =>
+    context.client
+      .call(
+        'network.mock.add',
+        { ...step.mock, ...(step.target === undefined ? {} : { target: step.target }) },
+        rpcOf(context),
+      )
+      .then(none),
   menu: async (step, context) => {
     const item = Array.isArray(step.menu) ? { path: step.menu } : { id: step.menu.id };
     // Apps often build their menu after the window opens: a missing item is retried until the timeout.
@@ -93,7 +102,7 @@ const HANDLERS: { [K in StepKindKey]: Handler<K> } = {
   },
 };
 
-type StepKindKey = 'act' | 'wait' | 'expect' | 'stub' | 'menu' | 'window' | 'reset' | 'screenshot';
+type StepKindKey = 'act' | 'wait' | 'expect' | 'stub' | 'mock' | 'menu' | 'window' | 'reset' | 'screenshot';
 
 /** Run one step; resolves with artifact paths it produced, rejects with a BridgeError on failure. */
 export function runStep(step: FlowStep, context: StepContext): Promise<string[]> {

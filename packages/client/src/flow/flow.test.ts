@@ -171,6 +171,30 @@ describe('runFlow', () => {
     });
   });
 
+  it('adds mock rules on every page unless the step names one', async () => {
+    const { client, calls } = fakeClient({ 'network.mock.add': () => ({ rule: {} }) });
+    const result = await runFlow(
+      flow(
+        [
+          { mock: { url: '*/api/orders', respond: { json: [] } } },
+          { target: 'settings', mock: { url: '*/save', method: 'POST', fail: 'timedOut' } },
+        ],
+        { target: 'main' },
+      ),
+      { client },
+    );
+    expect(result.steps.map((step) => step.name)).toEqual(['mock */api/orders', 'mock POST */save']);
+    expect(calls.filter(([method]) => method === 'network.mock.add').map(([, params]) => params)).toEqual([
+      { url: '*/api/orders', respond: { json: [] } },
+      { url: '*/save', method: 'POST', fail: 'timedOut', target: 'settings' },
+    ]);
+  });
+
+  it('refuses a mock step without exactly one answer, or with a misspelt field', () => {
+    expect(() => flow([{ mock: { url: '*' } }])).toThrow(/exactly one of respond or fail/);
+    expect(() => flow([{ mock: { url: '*', fail: 'failed', delay: 5 } }])).toThrow(/delay/);
+  });
+
   it('stops at the first failure, skips the rest, keeps going past soft failures, and saves artifacts', async () => {
     const directory = tempDir();
     const { client } = fakeClient({

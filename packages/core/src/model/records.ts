@@ -76,6 +76,8 @@ export const NetworkRecordSchema = z.object({
   fromCache: z.boolean().optional(),
   /** Since protocol 1.1: the response came from the page's service worker. */
   fromServiceWorker: z.boolean().optional(),
+  /** Since protocol 1.3: the id of the mock rule that answered it (`network.mock.add`); not the server. */
+  mocked: z.string().optional(),
 });
 export type NetworkRecord = z.infer<typeof NetworkRecordSchema>;
 

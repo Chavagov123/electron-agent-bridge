@@ -103,6 +103,22 @@ export {
 } from './protocol/methods.js';
 export { ConnectionModeSchema, FEATURES, type ConnectionMode, type Feature } from './protocol/method-def.js';
 export { RecordedEventSchema, type RecordedEvent } from './protocol/methods/record.js';
+export {
+  MAX_MOCK_DELAY_MS,
+  MAX_MOCK_RULES,
+  MOCK_BODY_CHARS,
+  MOCK_FAILURES,
+  MOCK_RULE_SHAPE,
+  hasOneAnswer,
+  MockAddParamsSchema,
+  MockFailureSchema,
+  MockResponseSchema,
+  MockRuleSchema,
+  type MockAddParams,
+  type MockFailure,
+  type MockResponse,
+  type MockRule,
+} from './protocol/methods/mock.js';
 export { LineDecoder, MAX_LINE_CHARS, encodeLine } from './protocol/ndjson.js';
 export {
   LAUNCH_OPTIONS_ENV,

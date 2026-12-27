@@ -37,6 +37,16 @@ const VALID_PARAMS: Record<MethodName, unknown> = {
   'ipc.query': { since: 10, limit: 50, channel: 'orders:*', kind: 'invoke' },
   'logs.query': { source: 'renderer', minLevel: 'warn', contains: 'x' },
   'network.query': { url: '*/api/*', failedOnly: true },
+  'network.mock.add': {
+    url: '*/api/orders*',
+    method: 'get',
+    target: 'main-window',
+    respond: { status: 200, json: [{ id: 1 }], headers: { 'x-mock': '1' } },
+    delayMs: 100,
+    times: 2,
+  },
+  'network.mock.list': {},
+  'network.mock.remove': { id: 'm1' },
   'state.read': { store: 'main', path: 'orders.items[0]', maxDepth: 3 },
   'state.dispatch': { action: { type: 'orders/add' } },
   'app.info': {},
@@ -74,6 +84,13 @@ describe('Methods', () => {
     ['menu.click', {}],
     ['menu.click', { id: 'a', path: ['b'] }],
     ['main.eval', { expression: '' }],
+    ['network.mock.add', { url: '*' }],
+    ['network.mock.add', { url: '*', respond: {}, fail: 'failed' }],
+    ['network.mock.add', { url: '*', respond: { body: 'a', json: {} } }],
+    ['network.mock.add', { url: '*', fail: 'exploded' }],
+    ['network.mock.add', { url: '*', fail: 'failed', delayMs: 60_000 }],
+    ['network.mock.remove', {}],
+    ['network.mock.remove', { id: 'm1', all: true }],
   ] as const)('%s rejects %j', (method, params) => {
     expect(Methods[method].params.safeParse(params).success).toBe(false);
   });
@@ -88,6 +105,8 @@ describe('Methods', () => {
     expect(defaults).not.toContain('main.eval');
     expect(defaults).not.toContain('dialog.stub');
     expect(methodsAllowed(['observe'])).not.toContain('action.run');
+    expect(defaults).toContain('network.mock.add');
+    expect(methodsAllowed(['observe'])).not.toContain('network.mock.add');
     expect(methodsAllowed(['observe', 'interact', 'eval'])).toHaveLength(Object.keys(Methods).length);
   });
 });

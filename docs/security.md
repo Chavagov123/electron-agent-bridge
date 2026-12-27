@@ -77,7 +77,7 @@ defends against:
 | Capability | Methods |
 |---|---|
 | `observe` | targets, snapshot, find, screenshot, wait_for, logs, network, ipc, state read, app info |
-| `interact` | act, state dispatch, window control, menu click |
+| `interact` | act, state dispatch, window control, menu click, network mocks |
 | `eval` | main-process evaluation, dialog stubs |
 
 The app's ceiling caps every session; a client may ask for less; observers (a second client while one

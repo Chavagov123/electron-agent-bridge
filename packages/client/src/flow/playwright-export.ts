@@ -2,6 +2,7 @@ import type { Action, Locator, WaitCondition } from '@electron-agent-bridge/core
 
 import type { Expectation, Flow, FlowStep } from './flow-schema.js';
 import { describeStep } from './flow-runner.js';
+import { mockLines } from './playwright-mock.js';
 
 /** A Playwright test generated from a flow, and what could not be carried over. */
 export interface PlaywrightExport {
@@ -98,6 +99,7 @@ function stepLines(step: FlowStep, on: string, warn: (message: string) => string
     return [`await ${on}.screenshot({ path: ${js(step.screenshot.file ?? 'screenshot.png')} });`];
   }
   if ('reset' in step) return ['// reset: nothing to undo outside the bridge.'];
+  if ('mock' in step) return mockLines(step.mock, step.target === undefined ? 'app.context()' : `(${on})`);
   return mainProcessLines(step, warn);
 }
 

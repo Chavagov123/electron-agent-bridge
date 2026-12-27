@@ -59,5 +59,7 @@ export {
   type NetworkQuery,
 } from './observe/network-log.js';
 export { MAX_URL_CHARS, safeUrl } from './observe/url-privacy.js';
+export { NetworkMocks, type NetworkMocksOptions } from './mock/network-mocks.js';
+export { mockHandlers } from './api/mock-handlers.js';
 export { StateReader } from './state/state-reader.js';
 export { StateHookInstaller } from './state/state-hook-installer.js';

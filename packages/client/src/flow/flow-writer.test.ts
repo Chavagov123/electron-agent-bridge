@@ -188,6 +188,32 @@ describe('toPlaywright', () => {
     expect(evaluated).toBe(String.raw`C:\new ` + '`x` /home/a ${require("x")}');
   });
 
+  it('turns mock steps into Playwright routes on the app or on one page', () => {
+    const flow: Flow = {
+      name: 'Mocks',
+      app: { launch: { executable: '/bin/electron' } },
+      steps: [
+        { mock: { url: '*/api/orders?page=*', method: 'get', respond: { json: [] }, times: 2 } },
+        {
+          target: 'settings',
+          mock: { url: '*/save', resourceType: 'XHR', fail: 'connectionRefused', delayMs: 300 },
+        },
+        { mock: { url: '*', respond: { status: 503, body: 'down', headers: { 'Retry-After': '1' } } } },
+      ],
+    };
+    const { code, warnings } = toPlaywright(flow);
+    expect(warnings).toEqual([]);
+    expect(code).toContain(
+      'await app.context().route(/^.*\\/api\\/orders.page=.*$/, async (route) => { if (route.request().method() !== "GET") return route.fallback(); await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) }); }, { times: 2 });',
+    );
+    expect(code).toContain(
+      'await (await pageNamed("settings")).route(/^.*\\/save$/, async (route) => { if (route.request().resourceType() !== "xhr") return route.fallback(); await new Promise((resolve) => setTimeout(resolve, 300)); await route.abort("connectionrefused"); });',
+    );
+    expect(code).toContain(
+      'await route.fulfill({ status: 503, headers: {"Retry-After":"1"}, contentType: "text/plain", body: "down" });',
+    );
+  });
+
   it('lists what it cannot carry over', () => {
     const { code, warnings } = toPlaywright({
       name: 'Bridge only',
