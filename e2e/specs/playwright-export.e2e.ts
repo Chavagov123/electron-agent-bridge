@@ -63,6 +63,9 @@ describe.each(selectedVersions())('exported Playwright tests on Electron %s', (e
     const { code, warnings } = toPlaywright({
       name: 'Mocked orders',
       steps: [
+        // Older rule: fails fast (a real lookup of the host can take over 10 s on Windows).
+        { mock: { url: '*://orders.invalid/api/orders', fail: 'connectionRefused' } },
+        // Newer rule, used once: it answers first, then the older one does.
         {
           mock: { url: '*://orders.invalid/api/orders', respond: { json: [{ id: 1 }, { id: 2 }] }, times: 1 },
         },

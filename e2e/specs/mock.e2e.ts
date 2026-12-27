@@ -46,7 +46,8 @@ describe.each(versionModes())('network mocks on Electron %s (%s mode)', (electro
   async function load(bridge: BridgeClient, expected: string): Promise<void> {
     const acted = await bridge.call('action.run', { actions: [LOAD] });
     expect(acted.data.steps[0]?.ok).toBe(true);
-    await bridge.call('wait.for', { condition: { kind: 'text', text: expected }, timeoutMs: 10_000 });
+    // 30 s: an uncached lookup of a host that does not exist can take over 10 s on Windows.
+    await bridge.call('wait.for', { condition: { kind: 'text', text: expected }, timeoutMs: 30_000 });
   }
 
   it('answers page requests from rules, newest first, and marks them in the network log', async () => {
