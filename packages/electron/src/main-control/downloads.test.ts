@@ -110,6 +110,24 @@ describe('Downloads', () => {
     expect(downloads.list().data).toEqual({ policy: 'app', downloads: [] });
   });
 
+  it('cancels downloads still saving into its folder on reset, and never throws', async () => {
+    const { downloads, session, ready } = setup();
+    await ready;
+    const appOwned = new FakeItem('https://example.test/a.bin', 'a.bin');
+    session.start(appOwned);
+    downloads.setPolicy({ policy: 'save' });
+    const saving = new FakeItem('https://example.test/big.iso', 'big.iso');
+    session.start(saving);
+    writeFileSync(saving.savePath, 'partial');
+    expect(() => {
+      downloads.restore();
+    }).not.toThrow();
+    expect(saving.cancelled).toBe(true);
+    // Not the bridge's: left to the app.
+    expect(appOwned.cancelled).toBe(false);
+    expect(existsSync(saving.savePath)).toBe(false);
+  });
+
   it('cancels under policy cancel', async () => {
     const { downloads, session, ready } = setup();
     await ready;

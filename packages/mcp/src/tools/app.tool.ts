@@ -153,6 +153,8 @@ async function waitDownload(
   const { data } = await client.call(
     'download.wait',
     definedOf({ id: input.downloadId, url: input.url, timeoutMs: input.timeoutMs }),
+    // The call must outlive the wait: if it gave up first, the runtime would still claim the download.
+    { timeoutMs: (input.timeoutMs ?? DEFAULT_DOWNLOAD_WAIT_MS) + RPC_MARGIN_MS },
   );
   const head = untrusted(renderDownload(data.download));
   if (input.read !== true) return head;
@@ -183,6 +185,10 @@ async function windowOf(
   }
   return window.id;
 }
+
+/** `download.wait`'s own default, and how much longer the call waits for its answer. */
+const DEFAULT_DOWNLOAD_WAIT_MS = 10_000;
+const RPC_MARGIN_MS = 5_000;
 
 /** Bytes of a download `read` shows. */
 const READ_BYTES = 32 * 1024;

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, relative, isAbsolute } from 'node:path';
 
@@ -56,6 +56,7 @@ export interface DownloadsHost {
 
 interface Entry {
   readonly record: Download;
+  readonly item: DownloadItemLike;
   /** Already returned by a `download.wait` without an id. */
   claimed: boolean;
   /** Where the bridge saved it (policy `save`). */
@@ -77,6 +78,8 @@ export class Downloads {
   readonly #listeners = new Set<() => void>();
   #policy: DownloadPolicy = 'app';
   #directory: string | undefined;
+  /** Folders a delete failed for (a file still open on Windows): tried again on the next restore and on stop. */
+  readonly #leftovers = new Set<string>();
   #next = 1;
 
   constructor(host: DownloadsHost, now: () => number = Date.now) {
@@ -101,13 +104,30 @@ export class Downloads {
     for (const undo of this.#undo.splice(0)) undo();
   }
 
+  /** Never throws: it runs on reset, on disconnect and on stop, before other clean-up. */
   restore(): void {
     this.#policy = 'app';
+    // Downloads still writing into the bridge's folder would keep their files open.
+    for (const entry of this.#entries) {
+      if (entry.ownPath !== undefined && !entry.record.done) {
+        try {
+          entry.item.cancel();
+        } catch {
+          // Already over.
+        }
+      }
+    }
     this.#entries.length = 0;
     this.#notify();
-    if (this.#directory !== undefined) {
-      rmSync(this.#directory, { recursive: true, force: true, maxRetries: 2 });
-      this.#directory = undefined;
+    if (this.#directory !== undefined) this.#leftovers.add(this.#directory);
+    this.#directory = undefined;
+    for (const directory of this.#leftovers) {
+      try {
+        rmSync(directory, { recursive: true, force: true, maxRetries: 2 });
+        this.#leftovers.delete(directory);
+      } catch {
+        // Still in use: the next restore or stop tries again.
+      }
     }
   }
 
@@ -167,9 +187,24 @@ export class Downloads {
         hint: 'Wait for it with download.wait first.',
       });
     }
-    const bytes = statSync(path).size;
     const limit = input.maxBytes ?? DEFAULT_READ_BYTES;
-    const buffer = readFileSync(path).subarray(0, limit);
+    // Only the bytes returned: the file may be gigabytes, and this is the app's main process.
+    const file = openSync(path, 'r');
+    let bytes: number;
+    let buffer: Buffer;
+    try {
+      bytes = fstatSync(file).size;
+      buffer = Buffer.alloc(Math.min(limit, bytes));
+      let read = 0;
+      while (read < buffer.length) {
+        const got = readSync(file, buffer, read, buffer.length - read, read);
+        if (got === 0) break;
+        read += got;
+      }
+      buffer = buffer.subarray(0, read);
+    } finally {
+      closeSync(file);
+    }
     const encoding = input.encoding ?? 'text';
     return ok({
       encoding,
@@ -218,7 +253,7 @@ export class Downloads {
       ...(contentsId === undefined ? {} : { target: `wc${contentsId}` }),
       startedAt: this.#now(),
     };
-    const entry: Entry = { record, claimed: false, ...(ownPath === undefined ? {} : { ownPath }) };
+    const entry: Entry = { record, item, claimed: false, ...(ownPath === undefined ? {} : { ownPath }) };
     this.#remember(entry);
     item.on('updated', (_event, state) => {
       record.state = state;
