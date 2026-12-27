@@ -180,7 +180,7 @@ export async function startRuntime(host: ElectronHost, config: RuntimeConfig): P
   } catch (error) {
     sourceMaps?.close();
     mainNetwork.stop();
-    mainControl.restore();
+    mainControl.stop();
     mainLogs.stop();
     statePreload?.stop();
     ipc?.stop();
@@ -275,7 +275,7 @@ function createServer({
     'record.events': (input) => queryRecorded(inputs, registry, input),
     ...mockHandlers(mocks, registry),
     ...mainControl.handlers,
-    // Undo automation state: focus emulation, dialog stubs, network mocks.
+    // Undo automation state: focus emulation, dialog stubs, download policy, network mocks.
     'session.reset': async () => {
       pool.release();
       mainControl.restore();

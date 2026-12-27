@@ -14,6 +14,36 @@ capability, the `dialogs` and `eval` tools (`dialog.stub`, `main.eval`).
   window, as for a user. Disabled or hidden items (or menus on the way) fail with `DISABLED` / `HIDDEN`;
   a missing one with `NOT_FOUND` listing the items that exist there.
 
+## Downloads (1.3)
+
+Every download of every session is recorded as it starts, progresses and ends. `download.list` returns
+them, oldest first, with id (`d1`…), URL (secret-looking query values redacted), file name, MIME type,
+bytes, state (`progressing`, `completed`, `cancelled`, `interrupted`), the page that started it and
+the policy it met. The policy (`download.policy`, capability `interact`) decides what happens to the
+next downloads:
+
+| Policy | What happens |
+|---|---|
+| `app` (default) | Nothing changes: the app's own `will-download` handler decides; without one, Electron shows a save dialog, which blocks the agent until someone answers it. |
+| `save` | Saved without a dialog, each into its own folder under a temporary directory the bridge owns. |
+| `cancel` | Cancelled at once. |
+
+`download.wait` (default 10 s, at most 60 s) returns once a download is over: the one with `id`, or else
+the oldest one no earlier wait returned, optionally only those whose URL matches a `url` glob. So
+"click Export, then wait" works even when the download finished before the wait began. On a timeout
+under policy `app`, the hint says a save dialog may be open.
+
+`download.read` returns the content of a completed download the bridge saved (text by default, or
+`base64`; 64 KB by default, at most 1 MB, with `truncated` and the file size). It reads nothing outside
+the bridge's own folder, so files the app saved elsewhere cannot be read. If the app sets its own save
+path in its `will-download` handler after the bridge did, the app's choice wins and the download is not
+readable. `session.reset`, the controlling client disconnecting and the bridge stopping put the policy
+back to `app`, forget the downloads and delete the files the bridge saved.
+
+Through MCP, `app action=downloads policy=save` sets the policy and lists downloads, and
+`app action=download read=true` waits for the next download and shows its text. Downloads need the
+runtime in the main process, so attach mode does not have them.
+
 ## Dialog stubs and evaluation (capability `eval`)
 
 Both change how the app behaves or run arbitrary code, so they need `eval`, which no client gets unless

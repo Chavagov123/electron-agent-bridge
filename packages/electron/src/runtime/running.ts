@@ -45,7 +45,7 @@ export function running(parts: RunningParts): Runtime {
     close: async () => {
       process.off('exit', removeHandshake);
       handshake.remove();
-      mainControl.restore();
+      mainControl.stop();
       sourceMaps?.close();
       mainNetwork.stop();
       mainLogs.stop();

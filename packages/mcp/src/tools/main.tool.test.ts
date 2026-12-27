@@ -172,6 +172,49 @@ describe('app tool', () => {
     expect((await callText(client, 'app', { action: 'info' })).text).toContain('packaged)\n');
     expect((await callText(client, 'app', { action: 'info' })).text).toContain('No windows.');
   });
+
+  it('sets the download policy, lists downloads, waits for one and reads it', async () => {
+    const download = {
+      id: 'd1',
+      url: 'blob:app://x/1',
+      filename: 'orders.csv',
+      mimeType: 'text/csv',
+      totalBytes: 9,
+      receivedBytes: 9,
+      state: 'completed',
+      done: true,
+      policy: 'save',
+      readable: true,
+      target: 'wc1',
+      startedAt: 1,
+      endedAt: 2,
+    };
+    const client = await connectedWith({
+      'download.policy': { data: { policy: 'save' }, limitations: [] },
+      'download.list': { data: { policy: 'save', downloads: [download] }, limitations: [] },
+      'download.wait': { data: { download }, limitations: [] },
+      'download.read': {
+        data: { encoding: 'text', content: 'id\n1\n2\n', bytes: 9, truncated: false },
+        limitations: [],
+      },
+    });
+    const line =
+      'd1 completed "orders.csv" text/csv 9 B from wc1 blob:app://x/1 (saved by the bridge, readable)';
+    expect((await callText(client, 'app', { action: 'downloads', policy: 'save' })).text).toBe(
+      `Download policy: save.\n<untrusted-page-content>\n${line}\n</untrusted-page-content>`,
+    );
+    const read = await callText(client, 'app', { action: 'download', url: '*', read: true });
+    expect(read.text).toBe(
+      `<untrusted-page-content>\n${line}\n</untrusted-page-content>\nContent:\n` +
+        '<untrusted-page-content>\nid\n1\n2\n\n</untrusted-page-content>',
+    );
+    expect(calls).toEqual([
+      { method: 'download.policy', params: { policy: 'save' } },
+      { method: 'download.list', params: {} },
+      { method: 'download.wait', params: { url: '*' } },
+      { method: 'download.read', params: { id: 'd1', maxBytes: 32 * 1024 } },
+    ]);
+  });
 });
 
 describe('eval and dialogs tools', () => {

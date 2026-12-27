@@ -1,11 +1,12 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
-import { ok } from '@electron-agent-bridge/core';
+import { BridgeError, ok } from '@electron-agent-bridge/core';
 import type { App } from 'electron';
 
 import type { MethodHandlers } from '../control/rpc-session.js';
 import { DialogStubs } from './dialog-stubs.js';
+import { Downloads, type DownloadSessionLike } from './downloads.js';
 import { evaluateInMain } from './main-eval.js';
 import { clickMenu, type MenuLike } from './menu.js';
 import { controlWindow, windowInfo, type WindowsLike } from './windows.js';
@@ -19,20 +20,39 @@ export interface MainControlHost {
   /** The `electron` module, in scope for `main.eval`. */
   readonly electron: unknown;
   readonly electronVersion: string;
+  /** The default session (valid once the app is ready); without it downloads are not handled. */
+  readonly defaultSession?: () => DownloadSessionLike;
 }
 
 export interface MainControl {
   readonly handlers: Pick<
     MethodHandlers,
-    'app.info' | 'window.control' | 'menu.click' | 'dialog.stub' | 'main.eval'
+    | 'app.info'
+    | 'window.control'
+    | 'menu.click'
+    | 'dialog.stub'
+    | 'main.eval'
+    | 'download.policy'
+    | 'download.list'
+    | 'download.wait'
+    | 'download.read'
   >;
-  /** Undo what automation changed in the main process (dialog stubs). */
+  /** Undo what automation changed in the main process (dialog stubs, download policy and files). */
   restore(): void;
+  /** `restore`, and stop watching downloads. */
+  stop(): void;
 }
 
 /** Handlers of FR9: app info, windows, application menu, dialog stubs and main-process evaluation. */
 export function createMainControl(host: MainControlHost): MainControl {
   const dialogs = new DialogStubs(host.dialog);
+  const { defaultSession } = host;
+  const downloads =
+    defaultSession === undefined ? undefined : new Downloads({ app: host.app, defaultSession });
+  downloads?.start();
+  const noDownloads = (): never => {
+    throw new BridgeError('UNSUPPORTED', 'downloads are not watched in this runtime');
+  };
   // Resolved per call: early in a launch (injected before the app is set up) the app path is still empty.
   const appRequire = (id: string): unknown =>
     createRequire(resolve(host.app.getAppPath() || process.cwd(), 'package.json'))(id);
@@ -58,9 +78,18 @@ export function createMainControl(host: MainControlHost): MainControl {
       'menu.click': (input) => clickMenu(host.applicationMenu(), host.windows, input),
       'dialog.stub': (input) => dialogs.stub(input),
       'main.eval': (input) => evaluateInMain({ require: appRequire, electron: host.electron }, input),
+      'download.policy': (input) => (downloads ?? noDownloads()).setPolicy(input),
+      'download.list': () => (downloads ?? noDownloads()).list(),
+      'download.wait': (input) => (downloads ?? noDownloads()).wait(input),
+      'download.read': (input) => (downloads ?? noDownloads()).read(input),
     },
     restore: () => {
       dialogs.restore();
+      downloads?.restore();
+    },
+    stop: () => {
+      dialogs.restore();
+      downloads?.stop();
     },
   };
 }
