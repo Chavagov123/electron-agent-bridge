@@ -8,6 +8,7 @@ import {
   Menu,
   MessageChannelMain,
   app,
+  clipboard,
   dialog,
   ipcMain,
   net,
@@ -21,6 +22,7 @@ import { startRuntime, type Runtime } from './runtime/composition-root.js';
 import { evaluateGate } from './runtime/gate.js';
 import { claimRuntime, existingRuntime, releaseRuntime } from './runtime/singleton.js';
 import type { UtilityProcessLike } from './ipc/utility-capture.js';
+import type { ClipboardItemClass } from './main-control/clipboard-ports.js';
 import type { MenuLike } from './main-control/menu.js';
 import type { NetLike } from './network/main-network.js';
 import { pageLayout } from './targets/page-layout.js';
@@ -101,6 +103,9 @@ async function start(options: BridgeOptions): Promise<Runtime | undefined> {
         // MenuItem.click is typed as a bare `Function`; it is called with Electron's own arguments.
         applicationMenu: () => Menu.getApplicationMenu() as unknown as MenuLike | null,
         menuPrototype: Menu.prototype,
+        clipboard,
+        // Electron 40+ only; read off the module so older versions (no such export) still load.
+        clipboardItem: (electron as { ClipboardItem?: ClipboardItemClass }).ClipboardItem,
         dialog,
         electron,
         utilityProcess: utilityProcess as unknown as UtilityProcessLike,

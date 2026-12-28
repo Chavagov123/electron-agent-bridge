@@ -1,5 +1,5 @@
 import type { CdpTransport } from '../ports/cdp-transport.js';
-import { MODIFIERS, SHIFT_BIT, parseChord, type KeyDefinition } from './keys.js';
+import { MODIFIERS, SHIFT_BIT, editingCommand, parseChord, type KeyDefinition } from './keys.js';
 
 export type MouseButton = 'left' | 'right' | 'middle';
 
@@ -21,9 +21,12 @@ export interface Point {
  */
 export class InputDriver {
   readonly #transport: CdpTransport;
+  readonly #platform: string | undefined;
 
-  constructor(transport: CdpTransport) {
+  /** `platform`: the app's OS (the bridge runs on the same machine), for macOS editing shortcuts. */
+  constructor(transport: CdpTransport, platform: string | undefined = hostPlatform()) {
     this.#transport = transport;
+    this.#platform = platform;
   }
 
   async move(point: Point, modifiers = 0): Promise<void> {
@@ -74,15 +77,18 @@ export class InputDriver {
     let mask = 0;
     for (const modifier of parsed.modifiers) {
       mask |= modifier.bit;
-      await this.#key('rawKeyDown', modifier.definition, mask, false);
+      await this.#key('rawKeyDown', modifier.definition, mask);
     }
     // Shortcuts (Control/Alt/Meta held) insert no text.
     const withText = (parsed.mask & ~SHIFT_BIT) === 0;
-    await this.#key('keyDown', parsed.key, mask, withText);
-    await this.#key('keyUp', parsed.key, mask, false);
+    await this.#key('keyDown', parsed.key, mask, {
+      withText,
+      command: editingCommand(parsed, this.#platform),
+    });
+    await this.#key('keyUp', parsed.key, mask);
     for (const modifier of [...parsed.modifiers].reverse()) {
       mask &= ~modifier.bit;
-      await this.#key('keyUp', modifier.definition, mask, false);
+      await this.#key('keyUp', modifier.definition, mask);
     }
   }
 
@@ -90,7 +96,7 @@ export class InputDriver {
     type: 'keyDown' | 'rawKeyDown' | 'keyUp',
     key: KeyDefinition,
     modifiers: number,
-    withText: boolean,
+    { withText = false, command }: { withText?: boolean; command?: string | undefined } = {},
   ): Promise<void> {
     const text = withText ? key.text : undefined;
     await this.#transport.send('Input.dispatchKeyEvent', {
@@ -101,6 +107,7 @@ export class InputDriver {
       nativeVirtualKeyCode: key.keyCode,
       modifiers,
       ...(text === undefined ? {} : { text, unmodifiedText: text }),
+      ...(command === undefined ? {} : { commands: [command] }),
     });
   }
 
@@ -120,4 +127,9 @@ function maskOf(modifiers: readonly string[]): number {
 /** Only the coordinates: callers often pass richer objects (action targets) as points. */
 function at(point: Point): { x: number; y: number } {
   return { x: point.x, y: point.y };
+}
+
+/** The OS the bridge runs on (Node), or `undefined` where there is no `process`. */
+function hostPlatform(): string | undefined {
+  return (globalThis as { process?: { platform?: string } }).process?.platform;
 }

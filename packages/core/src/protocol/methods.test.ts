@@ -50,6 +50,8 @@ const VALID_PARAMS: Record<MethodName, unknown> = {
   'download.list': {},
   'download.wait': { url: '*report*', timeoutMs: 5_000 },
   'download.read': { id: 'd1', encoding: 'text', maxBytes: 1_000 },
+  'clipboard.read': { maxChars: 10_000 },
+  'clipboard.write': { text: 'ORD-1001', html: '<b>ORD-1001</b>' },
   'network.mock.remove': { id: 'm1' },
   'state.read': { store: 'main', path: 'orders.items[0]', maxDepth: 3 },
   'state.dispatch': { action: { type: 'orders/add' } },
@@ -99,6 +101,9 @@ describe('Methods', () => {
     ['download.wait', { timeoutMs: 120_000 }],
     ['download.read', {}],
     ['download.read', { id: 'd1', maxBytes: 0 }],
+    ['clipboard.write', {}],
+    ['clipboard.write', { text: 'a', image: 'x' }],
+    ['clipboard.read', { maxChars: 0 }],
     ['network.mock.remove', { id: 'm1', all: true }],
   ] as const)('%s rejects %j', (method, params) => {
     expect(Methods[method].params.safeParse(params).success).toBe(false);

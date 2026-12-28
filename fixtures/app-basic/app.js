@@ -87,6 +87,17 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   });
 
+  // Copies the order id the way many apps do: a hidden text area and the copy command.
+  document.getElementById('copy-order').addEventListener('click', () => {
+    const area = document.createElement('textarea');
+    area.value = 'ORD-1001';
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand('copy');
+    area.remove();
+    showToast(copied ? 'Order id copied' : 'Copy failed');
+  });
+
   // Keyboard shortcut: Ctrl/Cmd+S submits the form.
   document.addEventListener('keydown', (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {

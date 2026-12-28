@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseChord } from './keys.js';
+import { editingCommand, parseChord } from './keys.js';
 
 const keyOf = (chord: string) => parseChord(chord).key;
 
@@ -50,5 +50,24 @@ describe('parseChord', () => {
         }),
       );
     }
+  });
+});
+
+describe('editingCommand', () => {
+  it('names the macOS editing command of Command shortcuts', () => {
+    expect(editingCommand(parseChord('Meta+V'), 'darwin')).toBe('paste');
+    expect(editingCommand(parseChord('Cmd+c'), 'darwin')).toBe('copy');
+    expect(editingCommand(parseChord('Meta+a'), 'darwin')).toBe('selectAll');
+    expect(editingCommand(parseChord('Meta+Shift+Z'), 'darwin')).toBe('redo');
+    expect(editingCommand(parseChord('Meta+z'), 'darwin')).toBe('undo');
+  });
+
+  it('adds nothing elsewhere, or for other chords', () => {
+    expect(editingCommand(parseChord('Control+V'), 'win32')).toBeUndefined();
+    expect(editingCommand(parseChord('Meta+V'), 'linux')).toBeUndefined();
+    expect(editingCommand(parseChord('Control+V'), 'darwin')).toBeUndefined();
+    expect(editingCommand(parseChord('Meta+Alt+V'), 'darwin')).toBeUndefined();
+    expect(editingCommand(parseChord('Meta+S'), 'darwin')).toBeUndefined();
+    expect(editingCommand(parseChord('v'), 'darwin')).toBeUndefined();
   });
 });

@@ -56,4 +56,4 @@ bootstrap (0002), session preload for renderer IPC (0003), install ordering (000
 debugger coexistence with the host app (0006), snapshot performance design (0007), trusted input
 (0008), crash observation without changing behaviour (0009), floods and the console rate cap
 (0010), workers and iframes through auto-attach (0011), Attach mode (0012), network mocking through
-CDP `Fetch` (0013), downloads in the main process (0014).
+CDP `Fetch` (0013), downloads in the main process (0014), the clipboard (0015).

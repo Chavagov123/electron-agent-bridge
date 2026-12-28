@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 
 import { CapabilitySchema, type Capability, type MethodDef } from './method-def.js';
+import { clipboardMethods } from './methods/clipboard.js';
 import { downloadMethods } from './methods/download.js';
 import { interactMethods } from './methods/interact.js';
 import { mainMethods } from './methods/main.js';
@@ -27,6 +28,7 @@ export const Methods = {
   ...stateMethods,
   ...mainMethods,
   ...downloadMethods,
+  ...clipboardMethods,
   ...recordMethods,
 } as const satisfies Record<string, MethodDef>;
 

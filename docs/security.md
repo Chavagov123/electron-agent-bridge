@@ -51,6 +51,7 @@ defends against:
 | T22 | Automation leaves the app changed (stubbed dialogs, focus emulation) after the agent is gone | Dialog stubs and focus emulation are undone on `session.reset`, when the controlling client disconnects, and when the bridge stops | P11 ✔ (e2e) |
 | T23 | A page tampers with the state registry or the devtools shim to mislead the agent | State is page-derived data: returned as untrusted and redacted; the hook runs before page scripts and only in app top-level frames (never `<webview>` or iframes); the shim is opt-in and never replaces a real extension | P11 ✔ |
 | T24 | A runaway `main.eval` freezes the app | Code without `await` runs entirely under a `vm` timeout (default 5 s, max 60 s); a returned promise is awaited within the same limit; results are bounded. Code after an `await` runs on the main event loop and cannot be interrupted (known limitation) | P11 ✔ (e2e: endless loop interrupted, app responsive) |
+| T25 | The clipboard leaks what the user copied in other programs (passwords from a password manager), or automation leaves test data on it | Clipboard read and write need `interact`, so observers never see it; contents are returned as untrusted text, never audited, clipped (64 KB by default); before its first write the bridge keeps what the clipboard held and puts it back on reset, disconnect and stop, unless something newer was copied since | 1.4 ✔ (unit + e2e: the machine's clipboard is the same after the run) |
 | T20 | A page floods the logs or network rings to hide its traces or exhaust memory | Byte rings with drop counters reported to readers; text, stacks and URLs clipped; at most 1,000 unfinished requests followed (overflow counted) | P10 ✔ |
 
 ## Known limitations
@@ -77,7 +78,7 @@ defends against:
 | Capability | Methods |
 |---|---|
 | `observe` | targets, snapshot, find, screenshot, wait_for, logs, network, ipc, state read, app info, menu read, downloads (list, wait, read) |
-| `interact` | act, state dispatch, window control, menu click, network mocks, download policy |
+| `interact` | act, state dispatch, window control, menu click, network mocks, download policy, clipboard read and write |
 | `eval` | main-process evaluation, dialog stubs |
 
 The app's ceiling caps every session; a client may ask for less; observers (a second client while one

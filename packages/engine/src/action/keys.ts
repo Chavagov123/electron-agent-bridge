@@ -9,6 +9,9 @@ export interface KeyDefinition {
   readonly text?: string;
 }
 
+/** CDP modifier bit for Meta (Command on macOS). */
+const META_BIT = 4;
+
 /** CDP modifier bit for Shift (the only modifier that still produces text). */
 export const SHIFT_BIT = 8;
 
@@ -111,4 +114,24 @@ function invalid(chord: string, problem: string): BridgeError {
   return new BridgeError('INVALID_PARAMS', `key ${JSON.stringify(chord)} ${problem}`, {
     hint: 'Use names like Enter, Tab, Escape, ArrowDown, F5, single characters, and modifiers Control/Alt/Shift/Meta joined with "+".',
   });
+}
+
+/** Editing commands macOS binds to Command shortcuts; CDP key events alone do not run them there. */
+const MAC_EDITING: Readonly<Record<string, string>> = {
+  a: 'selectAll',
+  c: 'copy',
+  x: 'cut',
+  v: 'paste',
+  z: 'undo',
+  'Shift+z': 'redo',
+};
+
+/**
+ * The editing command a chord runs on macOS (`Meta+V` → `paste`), so trusted key presses copy, cut,
+ * paste, select all and undo as a real keystroke would. Elsewhere the page's own key handling does it.
+ */
+export function editingCommand(chord: Chord, platform: string | undefined): string | undefined {
+  if (platform !== 'darwin' || (chord.mask & ~SHIFT_BIT) !== META_BIT) return undefined;
+  const letter = chord.key.key.toLowerCase();
+  return MAC_EDITING[(chord.mask & SHIFT_BIT) === 0 ? letter : `Shift+${letter}`];
 }
