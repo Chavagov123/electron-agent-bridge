@@ -17,6 +17,11 @@ runFixture(async () => {
   handleCommands({
     // What the app (and any child process it spawns) can see of the session token.
     'env-token': () => process.env.EAB_TOKEN ?? null,
+    // Quit the way a user does (app.quit, so will-quit runs), after replying.
+    quit: () => {
+      setTimeout(() => require('electron').app.quit(), 50);
+      return true;
+    },
     // What a child process would inherit after a Launch-mode start, and whether a debug port is open.
     'launch-env': () => ({
       nodeOptions: process.env.NODE_OPTIONS ?? null,

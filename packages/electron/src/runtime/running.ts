@@ -14,6 +14,8 @@ export interface Runtime {
   readonly endpoint: string;
   readonly handshakePath: string;
   close(): Promise<void>;
+  /** Whether closing puts something of the user's back (the clipboard), so quitting should wait for it. */
+  restoresOnQuit(): boolean;
 }
 
 /** What a started runtime holds, to stop it again. */
@@ -42,10 +44,12 @@ export function running(parts: RunningParts): Runtime {
   return {
     endpoint,
     handshakePath: handshake.path,
+    restoresOnQuit: () => mainControl.restoresOnQuit(),
     close: async () => {
       process.off('exit', removeHandshake);
       handshake.remove();
-      mainControl.stop();
+      // Bounded: a clipboard that never answers must not keep the app from quitting.
+      await Promise.race([mainControl.stop(), delay(STOP_LIMIT_MS)]);
       sourceMaps?.close();
       mainNetwork.stop();
       mainLogs.stop();
@@ -56,4 +60,11 @@ export function running(parts: RunningParts): Runtime {
       audit.close();
     },
   };
+}
+
+/** Longest wait for main control to put things back when the runtime closes. */
+const STOP_LIMIT_MS = 2_000;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms).unref());
 }

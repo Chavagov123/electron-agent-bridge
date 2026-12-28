@@ -28,6 +28,14 @@ with a promise-based one built on `ClipboardItem`, after the web's Clipboard API
 - **Put back, but never over something newer:** before its first write the bridge keeps everything the
   clipboard held, reading every format eagerly (items of the newer API fetch their data lazily). Reset,
   disconnect and stop put it back, but only while the clipboard still holds the bridge's last write.
+- **Quitting waits:** when the app quits while the clipboard still holds the bridge's write, the
+  bridge holds the quit (at most 2 s) until the clipboard is put back, then quits again. Electron 35 to
+  39 ignore that second quit once the windows are gone, so the bridge then ends it with `app.exit`;
+  the app's own quit handlers have run by then.
+- **Checked writes:** a write is read back; if the clipboard does not hold it (another program held it
+  open), the call fails, so an agent never pastes the user's own data believing it is test data.
+- **Partial restore over none:** if the platform refuses one of the saved formats, the common ones
+  (text, HTML, PNG) are put back, then the text alone.
 - **One at a time:** clipboard operations are queued, so a read right after a reset sees the clipboard
   put back.
 - **Paste on macOS:** key events alone do not run editing commands there, so trusted `Meta+` presses of

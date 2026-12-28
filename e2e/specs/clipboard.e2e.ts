@@ -9,6 +9,7 @@ import { isolatedEndpoint, type IsolatedEndpoint } from '../harness/endpoint-env
 import { launchFixture, type LaunchedFixture } from '../harness/launch-fixture.js';
 import { startMcpClient, type McpTestClient } from '../harness/mcp-client.js';
 import { versionModes } from '../harness/modes.js';
+import { isAlive } from '../harness/process-tree.js';
 import { waitFor } from '../harness/wait.js';
 
 /**
@@ -101,6 +102,23 @@ describe.each(versionModes())('clipboard on Electron %s (%s mode)', (electron, m
     await waitFor(async () => (await client!.call('clipboard.read', {})).data.text === before, {
       what: 'the clipboard put back after the MCP server disconnected',
     });
+  });
+
+  it('puts the clipboard back when the app quits', async () => {
+    client = await connect({ handshakePath: await launched() });
+    const before = (await client.call('clipboard.read', {})).data.text;
+    await client.call('clipboard.write', { text: 'left by a test' });
+
+    const quitting = app!;
+    await quitting.command('quit');
+    await waitFor(() => !isAlive(quitting.pid), { timeoutMs: 10_000, what: 'the app to quit' });
+    client.close();
+    await quitting.dispose();
+    endpoint?.cleanup();
+
+    // A fresh app reads what the clipboard holds now.
+    client = await connect({ handshakePath: await launched() });
+    expect((await client.call('clipboard.read', {})).data.text).toBe(before);
   });
 
   it('keeps the clipboard from observers', async () => {

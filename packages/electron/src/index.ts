@@ -114,8 +114,23 @@ async function start(options: BridgeOptions): Promise<Runtime | undefined> {
       },
       configFromEnvironment(options),
     );
-    app.once('will-quit', () => {
-      void runtime.close();
+    app.once('will-quit', (event) => {
+      if (!runtime.restoresOnQuit()) {
+        void runtime.close();
+        return;
+      }
+      // The clipboard still holds the bridge's test data: put the user's back before the app is gone.
+      event.preventDefault();
+      void runtime.close().finally(() => {
+        const second = { quitting: false };
+        app.once('will-quit', () => {
+          second.quitting = true;
+        });
+        app.quit();
+        // Electron 35 to 39 ignore a second quit once the windows are gone: finish the quit the app began
+        // (its own before-quit and will-quit handlers have run already).
+        if (!second.quitting && BrowserWindow.getAllWindows().length === 0) app.exit(0);
+      });
     });
     return runtime;
   } catch (error) {

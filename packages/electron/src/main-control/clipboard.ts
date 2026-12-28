@@ -1,4 +1,10 @@
-import { ok, type Envelope, type MethodData, type MethodParams } from '@electron-agent-bridge/core';
+import {
+  BridgeError,
+  ok,
+  type Envelope,
+  type MethodData,
+  type MethodParams,
+} from '@electron-agent-bridge/core';
 
 import type { ClipboardPort, SavedClipboard } from './clipboard-ports.js';
 
@@ -48,6 +54,13 @@ export class Clipboard {
         ...(input.html === undefined ? {} : { html: input.html }),
       });
       const now = await this.#port.read();
+      // A write can fail silently (on Windows, while another program holds the clipboard open): then the
+      // clipboard still holds the user's data, which a paste would put into the app.
+      if (!holds(now, input)) {
+        throw new BridgeError('INTERNAL', 'the clipboard did not take the write', {
+          hint: 'Another program may be holding the clipboard; try again.',
+        });
+      }
       this.#written = { text: now.text, html: now.html };
       return ok({ formats: now.formats });
     });
@@ -73,9 +86,24 @@ export class Clipboard {
     });
   }
 
+  /** Whether the clipboard may still hold the bridge's write, so `restore` has something to put back. */
+  get pending(): boolean {
+    return this.#written !== undefined;
+  }
+
   #serial<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.#queue.then(operation, operation);
     this.#queue = result.catch(() => undefined);
     return result;
   }
+}
+
+/** Whether the clipboard holds what was written (line breaks and the platform's HTML wrapping aside). */
+function holds(
+  now: { text: string; html: string },
+  input: { text?: string | undefined; html?: string | undefined },
+): boolean {
+  const lines = (value: string): string => value.replace(/\r\n/g, '\n');
+  if (input.text !== undefined && lines(now.text) !== lines(input.text)) return false;
+  return input.html === undefined || lines(now.html).includes(lines(input.html));
 }

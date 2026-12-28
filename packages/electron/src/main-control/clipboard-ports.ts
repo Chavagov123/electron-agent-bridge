@@ -129,24 +129,59 @@ export function modernPort(clipboard: ModernClipboardLike, itemClass: ClipboardI
       }
       return { payload: items };
     },
+    // Every saved type first; if the platform refuses one of them, the common ones, then the text.
     put: async (saved) => {
       const items = saved.payload as Record<string, unknown>[];
-      if (items.length === 0) clipboard.clear();
-      else await clipboard.write(items.map((item) => new itemClass(item)));
+      if (items.length === 0) {
+        clipboard.clear();
+        return;
+      }
+      let failure: unknown;
+      for (const keep of [undefined, COMMON_TYPES, ['text/plain']]) {
+        const kept = items.map((item) => pick(item, keep)).filter((item) => Object.keys(item).length > 0);
+        if (kept.length === 0) continue;
+        try {
+          await clipboard.write(kept.map((item) => new itemClass(item)));
+          return;
+        } catch (error) {
+          failure = error;
+        }
+      }
+      throw failure;
     },
   };
 }
 
-async function textOf(items: ClipboardItemLike[], type: string): Promise<string> {
+/** Types most clipboards and Electron's `write` take. */
+const COMMON_TYPES = ['text/plain', 'text/html', 'image/png'];
+
+function pick(item: Record<string, unknown>, types: readonly string[] | undefined): Record<string, unknown> {
+  return types === undefined
+    ? item
+    : Object.fromEntries(Object.entries(item).filter(([type]) => types.includes(type)));
+}
+
+/**
+ * The data of one type, or `undefined` when there is none: `getType` rejects for a type the clipboard
+ * no longer holds (it changed since `read`) or cannot hand over.
+ */
+async function dataOf(items: ClipboardItemLike[], type: string): Promise<unknown> {
   const item = items.find((candidate) => candidate.types.includes(type));
-  const value = item === undefined ? undefined : await item.getType(type);
+  try {
+    return item === undefined ? undefined : await item.getType(type);
+  } catch {
+    return undefined;
+  }
+}
+
+async function textOf(items: ClipboardItemLike[], type: string): Promise<string> {
+  const value = await dataOf(items, type);
   if (typeof value === 'string') return value;
   return value instanceof Blob ? value.text() : '';
 }
 
 async function bytesOf(items: ClipboardItemLike[], type: string): Promise<Uint8Array | undefined> {
-  const item = items.find((candidate) => candidate.types.includes(type));
-  const value = item === undefined ? undefined : await item.getType(type);
+  const value = await dataOf(items, type);
   return value instanceof Blob ? new Uint8Array(await value.slice(0, 32).arrayBuffer()) : undefined;
 }
 

@@ -8,10 +8,13 @@ class FakePort implements ClipboardPort {
   content: ClipboardContent = { text: '', html: '', formats: [] };
   writes = 0;
   failPut = false;
+  /** A write the platform drops (another program holds the clipboard open). */
+  dropWrites = false;
 
   read = (): Promise<ClipboardContent> => Promise.resolve(this.content);
   write = (data: { text?: string; html?: string }): Promise<void> => {
     this.writes += 1;
+    if (this.dropWrites) return Promise.resolve();
     this.copy(data.text ?? '', data.html ?? '');
     return Promise.resolve();
   };
@@ -116,5 +119,33 @@ describe('Clipboard', () => {
     await Promise.all([clipboard.write({ text: 'a' }), clipboard.write({ text: 'b' })]);
     await clipboard.restore();
     expect(port.content.text).toBe('user');
+  });
+
+  it('fails a write the clipboard did not take, and keeps what it had saved', async () => {
+    const port = new FakePort();
+    port.copy('user secret');
+    const clipboard = new Clipboard(port);
+    port.dropWrites = true;
+    await expect(clipboard.write({ text: 'Ada' })).rejects.toMatchObject({ code: 'INTERNAL' });
+    expect(clipboard.pending).toBe(false);
+    // Nothing of the bridge's is on the clipboard: nothing to put back.
+    await clipboard.restore();
+    expect(port.content.text).toBe('user secret');
+
+    port.dropWrites = false;
+    await clipboard.write({ text: 'Ada' });
+    expect(clipboard.pending).toBe(true);
+    await clipboard.restore();
+    expect([port.content.text, clipboard.pending]).toEqual(['user secret', false]);
+  });
+
+  it('accepts the platform wrapping HTML and changing line breaks', async () => {
+    const port = new FakePort();
+    port.write = (data) => {
+      port.copy((data.text ?? '').replace(/\n/g, '\r\n'), `<meta charset="utf-8">${data.html ?? ''}`);
+      return Promise.resolve();
+    };
+    const clipboard = new Clipboard(port);
+    await expect(clipboard.write({ text: 'a\nb', html: '<b>a</b>' })).resolves.toMatchObject({ data: {} });
   });
 });

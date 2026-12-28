@@ -153,4 +153,38 @@ describe('clipboardPort', () => {
     expect(pngSize(new Uint8Array(24))).toBeUndefined();
     expect(pngSize(undefined)).toBeUndefined();
   });
+
+  it('reads past a type the platform will not hand over', async () => {
+    const modern = new ModernFake();
+    modern.items = [new Item({ 'text/plain': 'user' })];
+    const port = clipboardPort(modern, Item)!;
+    const read = modern.read;
+    // Listed, but rejected when fetched (the clipboard changed, or a private format).
+    modern.read = async () =>
+      (await read()).map((item) => ({
+        types: [...item.types, 'text/html', 'image/png'],
+        getType: (type: string) => item.getType(type),
+      }));
+    expect(await port.read()).toEqual({
+      text: 'user',
+      html: '',
+      formats: ['text/plain', 'text/html', 'image/png'],
+      image: undefined,
+    });
+  });
+
+  it('puts back the common types when the platform refuses a private one', async () => {
+    const modern = new ModernFake();
+    modern.items = [new Item({ 'text/plain': 'user', 'text/html': '<i>user</i>', 'text/rtf': '{\\rtf1}' })];
+    const port = clipboardPort(modern, Item)!;
+    const saved = await port.save();
+    await port.write({ text: 'x' });
+    const write = modern.write;
+    modern.write = (items) =>
+      (items as Item[]).some((item) => item.types.includes('text/rtf'))
+        ? Promise.reject(new Error('unsupported type'))
+        : write(items);
+    await port.put(saved);
+    expect(await port.read()).toMatchObject({ text: 'user', html: '<i>user</i>' });
+  });
 });

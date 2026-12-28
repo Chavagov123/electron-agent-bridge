@@ -80,7 +80,10 @@ Before its first write the bridge keeps everything the clipboard held: text, HTM
 `session.reset`, the controlling client disconnecting and the bridge stopping put that back, but only
 while the clipboard still holds the bridge's last write. If the app or the user copied something since,
 that is kept: the bridge never overwrites a newer copy. Operations run one at a time, so a read right
-after a reset sees the clipboard put back.
+after a reset sees the clipboard put back. When the app quits while the clipboard still holds the
+bridge's write, the quit waits for it to be put back (at most 2 s). A write the clipboard does not take
+(on Windows, while another program holds it open) fails instead of reporting success, so an agent never
+pastes what the user had copied by mistake.
 
 To test pasting, write the text, click the field and press the paste shortcut with `act`
 (`Control+V`, or `Meta+V` on macOS). On macOS the bridge adds the editing command a real keystroke runs

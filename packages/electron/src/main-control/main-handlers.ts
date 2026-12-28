@@ -53,9 +53,11 @@ export interface MainControl {
    * Undo what automation changed in the main process: dialog stubs, download policy and files, and the
    * clipboard (when it still holds the bridge's write).
    */
-  restore(): void;
+  restore(): Promise<void>;
   /** `restore`, and stop watching downloads and context menus. */
-  stop(): void;
+  stop(): Promise<void>;
+  /** Whether the clipboard may still hold the bridge's write: then quitting should wait for `stop`. */
+  restoresOnQuit(): boolean;
 }
 
 /** Handlers of FR9: app info, windows, application menu, dialog stubs and main-process evaluation. */
@@ -123,16 +125,17 @@ export function createMainControl(host: MainControlHost): MainControl {
       'clipboard.read': (input) => (clipboard ?? noClipboard()).read(input),
       'clipboard.write': (input) => (clipboard ?? noClipboard()).write(input),
     },
-    restore: () => {
+    restore: async () => {
       dialogs.restore();
       downloads?.restore();
-      void clipboard?.restore();
+      await clipboard?.restore();
     },
-    stop: () => {
+    restoresOnQuit: () => clipboard?.pending === true,
+    stop: async () => {
       dialogs.restore();
-      void clipboard?.restore();
       downloads?.stop();
       contextMenus?.stop();
+      await clipboard?.restore();
     },
   };
 }
