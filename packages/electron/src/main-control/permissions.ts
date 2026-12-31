@@ -10,42 +10,24 @@ import {
 } from '@electron-agent-bridge/core';
 import { safeUrl } from '@electron-agent-bridge/engine';
 
-interface ContentsLike {
-  readonly id: number;
-}
+import {
+  SessionHook,
+  type AppHandlers,
+  type ContentsLike,
+  type PermissionSessionLike,
+  type RequestDetails,
+} from './permission-hooks.js';
 
-/** Electron's permission request handler. */
-export type RequestHandler = (
-  contents: ContentsLike,
-  permission: string,
-  callback: (granted: boolean) => void,
-  details: { requestingUrl?: string; mediaTypes?: string[] },
-) => void;
-/** Electron's permission check handler. */
-export type CheckHandler = (
-  contents: ContentsLike | null,
-  permission: string,
-  origin: string,
-  details: unknown,
-) => boolean;
-
-export interface PermissionSessionLike {
-  setPermissionRequestHandler(handler: RequestHandler | null): void;
-  setPermissionCheckHandler(handler: CheckHandler | null): void;
-}
+export type { CheckHandler, PermissionSessionLike, RequestHandler } from './permission-hooks.js';
 
 export interface PermissionsHost {
   readonly app: {
-    on(event: 'session-created', listener: (session: PermissionSessionLike) => void): unknown;
+    prependListener(event: 'session-created', listener: (session: PermissionSessionLike) => void): unknown;
     off(event: 'session-created', listener: (session: PermissionSessionLike) => void): unknown;
     isReady(): boolean;
   };
-}
-
-/** The handlers the app set on one session (the bridge's own stay installed in their place). */
-interface AppHandlers {
-  request: RequestHandler | null;
-  check: CheckHandler | null;
+  /** Valid once the app is ready. */
+  readonly defaultSession: () => PermissionSessionLike;
 }
 
 interface Entry {
@@ -55,13 +37,18 @@ interface Entry {
 
 const DEFAULT_WAIT_MS = 10_000;
 
+/** Permissions `*` does not cover: opening other programs and device access need a rule of their own. */
+const EXPLICIT_ONLY = new Set(['openExternal', 'hid', 'serial', 'usb']);
+/** What Electron refuses when the app has no handler (it grants the rest). */
+const REFUSED_BY_DEFAULT = new Set(['deprecated-sync-clipboard-read']);
+
 /**
- * Permission requests and checks of every session (1.4). The bridge installs its own handlers when a
- * session is created and keeps the app's: `setPermissionRequestHandler` and `setPermissionCheckHandler`
- * on that session record the app's handler instead of replacing the bridge's. Under `app` the app's
- * handler answers (or Electron's default, which grants); a rule `allow` or `deny` answers instead.
- * Sessions that existed before the bridge started (it was enabled after the app was ready) are left
- * alone: their handlers are unknown, so replacing them could change the app.
+ * Permission requests of every session (1.4). Each session is hooked when it is created, before the app
+ * can set handlers (see {@link SessionHook}). While no rule applies, Electron gets the app's own handlers
+ * (or none), wrapped only to record requests, so the app behaves as without the bridge. A rule `allow` or
+ * `deny` answers requests and checks of its permission; under `app` the app's handler answers, or
+ * Electron's default. Sessions that existed before the bridge started are left alone: their handlers
+ * cannot be read, so replacing them could change the app.
  */
 export class Permissions {
   readonly #host: PermissionsHost;
@@ -71,7 +58,7 @@ export class Permissions {
   readonly #listeners = new Set<() => void>();
   readonly #rules = new Map<string, PermissionDecision>();
   #default: PermissionDecision = 'app';
-  #sessions = 0;
+  readonly #hooks = new Map<PermissionSessionLike, SessionHook>();
   #next = 1;
 
   constructor(host: PermissionsHost, now: () => number = Date.now) {
@@ -84,7 +71,8 @@ export class Permissions {
     const onSession = (session: PermissionSessionLike): void => {
       this.#hook(session);
     };
-    app.on('session-created', onSession);
+    // First, so that an app listener setting handlers on the new session goes through the bridge's setters.
+    app.prependListener('session-created', onSession);
     this.#undo.push(() => app.off('session-created', onSession));
   }
 
@@ -94,22 +82,25 @@ export class Permissions {
     this.#default = 'app';
     this.#entries.length = 0;
     this.#notify();
+    this.#syncAll();
   }
 
   /** `restore`, and give every session the app's own handlers back. */
   stop(): void {
     this.restore();
-    for (const undo of this.#undo.splice(0).reverse()) {
+    for (const undo of this.#undo.splice(0)) undo();
+    for (const hook of this.#hooks.values()) {
       try {
-        undo();
+        hook.unhook();
       } catch {
         // A destroyed session has nothing left to restore.
       }
     }
+    this.#hooks.clear();
   }
 
   setPolicy(input: MethodParams<'permission.policy'>): Envelope<MethodData<'permission.policy'>> {
-    if (this.#sessions === 0 && this.#host.app.isReady()) {
+    if (this.#host.app.isReady() && !this.#hooks.has(this.#host.defaultSession())) {
       throw new BridgeError(
         'UNSUPPORTED',
         'the bridge started after the app was ready: permissions are not watched',
@@ -121,6 +112,7 @@ export class Permissions {
     if (input.permission === '*') this.#default = input.decision;
     else if (input.decision === 'app') this.#rules.delete(input.permission);
     else this.#rules.set(input.permission, input.decision);
+    this.#syncAll();
     return ok(this.#policy());
   }
 
@@ -156,43 +148,47 @@ export class Permissions {
   }
 
   #decision(permission: string): PermissionDecision {
-    return this.#rules.get(permission) ?? this.#default;
+    return this.#rules.get(permission) ?? (EXPLICIT_ONLY.has(permission) ? 'app' : this.#default);
+  }
+
+  #active(): boolean {
+    return this.#rules.size > 0 || this.#default !== 'app';
+  }
+
+  #syncAll(): void {
+    for (const hook of this.#hooks.values()) {
+      try {
+        hook.sync();
+      } catch {
+        // A destroyed session takes no handlers.
+      }
+    }
   }
 
   #hook(session: PermissionSessionLike): void {
-    // Electron's own methods, from the prototype: the app's calls below go to the bridge instead.
-    const setRequest = session.setPermissionRequestHandler.bind(session);
-    const setCheck = session.setPermissionCheckHandler.bind(session);
-    const own: AppHandlers = { request: null, check: null };
-    const target = session as unknown as Record<string, unknown>;
-    target['setPermissionRequestHandler'] = (handler: RequestHandler | null): void => {
-      own.request = handler;
-    };
-    target['setPermissionCheckHandler'] = (handler: CheckHandler | null): void => {
-      own.check = handler;
-    };
-    setRequest((contents, permission, callback, details) => {
-      this.#request(own, { contents, permission, callback, details });
-    });
-    setCheck((contents, permission, origin, details) =>
-      this.#check(own, { contents, permission, origin, details }),
+    if (this.#hooks.has(session)) return;
+    const hook = new SessionHook(
+      session,
+      {
+        request: (app) => (contents, permission, callback, details) => {
+          this.#request(app, { contents, permission, callback, details });
+        },
+        check: (app) => (contents, permission, origin, details) =>
+          this.#check(app, { contents, permission, origin, details }),
+      },
+      () => this.#active(),
     );
-    this.#sessions += 1;
-    this.#undo.push(() => {
-      delete target['setPermissionRequestHandler'];
-      delete target['setPermissionCheckHandler'];
-      setRequest(own.request);
-      setCheck(own.check);
-    });
+    this.#hooks.set(session, hook);
+    hook.sync();
   }
 
   #request(
     own: AppHandlers,
     call: {
-      contents: ContentsLike;
+      contents: ContentsLike | null;
       permission: string;
       callback: (granted: boolean) => void;
-      details: { requestingUrl?: string; mediaTypes?: string[] };
+      details: RequestDetails;
     },
   ): void {
     const decision = this.#decision(call.permission);
@@ -203,14 +199,13 @@ export class Permissions {
     }
     const record = this.#record(call, 'app', 'pending');
     const answer = (granted: boolean): void => {
-      if (record.outcome === 'pending') {
+      if (record?.outcome === 'pending') {
         record.outcome = granted ? 'allowed' : 'denied';
         this.#notify();
       }
       call.callback(granted);
     };
-    // Electron grants when the app has no handler.
-    if (own.request === null) answer(true);
+    if (own.request === null) answer(!REFUSED_BY_DEFAULT.has(call.permission));
     else own.request(call.contents, call.permission, answer, call.details);
   }
 
@@ -220,26 +215,36 @@ export class Permissions {
   ): boolean {
     const decision = this.#decision(call.permission);
     if (decision !== 'app') return decision === 'allow';
-    // Electron grants when the app has no handler.
-    return own.check === null ? true : own.check(call.contents, call.permission, call.origin, call.details);
+    return own.check === null
+      ? !REFUSED_BY_DEFAULT.has(call.permission)
+      : own.check(call.contents, call.permission, call.origin, call.details);
   }
 
   #record(
-    call: {
-      contents: ContentsLike;
-      permission: string;
-      details: { requestingUrl?: string; mediaTypes?: string[] };
-    },
+    call: { contents: ContentsLike | null; permission: string; details: RequestDetails | undefined },
+    by: 'bridge' | 'app',
+    outcome: PermissionRequest['outcome'],
+  ): PermissionRequest | undefined {
+    // Bookkeeping must never keep the page from its answer.
+    try {
+      return this.#remember(call, by, outcome);
+    } catch {
+      return undefined;
+    }
+  }
+
+  #remember(
+    call: { contents: ContentsLike | null; permission: string; details: RequestDetails | undefined },
     by: 'bridge' | 'app',
     outcome: PermissionRequest['outcome'],
   ): PermissionRequest {
-    const { mediaTypes, requestingUrl } = call.details;
+    const { mediaTypes, requestingUrl } = call.details ?? {};
     const record: PermissionRequest = {
       id: `p${this.#next++}`,
       permission: call.permission,
       ...(mediaTypes === undefined || mediaTypes.length === 0 ? {} : { mediaTypes: [...mediaTypes] }),
       url: safeUrl(requestingUrl ?? ''),
-      ...(typeof call.contents.id === 'number' ? { target: `wc${call.contents.id}` } : {}),
+      ...(typeof call.contents?.id === 'number' ? { target: `wc${call.contents.id}` } : {}),
       outcome,
       by,
       at: this.#now(),

@@ -12,7 +12,7 @@ import { DialogStubs } from './dialog-stubs.js';
 import { Downloads, type DownloadSessionLike } from './downloads.js';
 import { evaluateInMain } from './main-eval.js';
 import { clickMenu, menuEntries, type MenuLike } from './menu.js';
-import { Permissions } from './permissions.js';
+import { Permissions, type PermissionSessionLike } from './permissions.js';
 import { controlWindow, windowInfo, type WindowsLike } from './windows.js';
 
 /** The Electron main-process objects main control works on. */
@@ -25,7 +25,7 @@ export interface MainControlHost {
   readonly electron: unknown;
   readonly electronVersion: string;
   /** The default session (valid once the app is ready); without it downloads are not handled. */
-  readonly defaultSession?: () => DownloadSessionLike;
+  readonly defaultSession?: () => DownloadSessionLike & PermissionSessionLike;
   /** `Menu.prototype`: its `popup` is wrapped to see context menus; without it they are not seen. */
   readonly menuPrototype?: object;
   /** Electron's `clipboard`; without it (or with an API the bridge does not know) clipboard methods answer `UNSUPPORTED`. */
@@ -72,7 +72,8 @@ export function createMainControl(host: MainControlHost): MainControl {
     defaultSession === undefined ? undefined : new Downloads({ app: host.app, defaultSession });
   downloads?.start();
   // With a real session (not in unit tests of other features): every session gets the bridge's handlers.
-  const permissions = defaultSession === undefined ? undefined : new Permissions({ app: host.app });
+  const permissions =
+    defaultSession === undefined ? undefined : new Permissions({ app: host.app, defaultSession });
   permissions?.start();
   const noPermissions = (): never => {
     throw new BridgeError('UNSUPPORTED', 'permissions are not watched in this runtime');

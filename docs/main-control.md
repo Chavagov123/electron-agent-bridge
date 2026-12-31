@@ -115,15 +115,17 @@ answer it, so a run neither stalls on the app's own "Allow?" prompt nor depends 
   returned, optionally of one permission. A permission a check already grants needs no request, so
   only requests show up.
 
-The app keeps its own handlers. The bridge installs its handlers when each session is created; when the
-app later calls `setPermissionRequestHandler` or `setPermissionCheckHandler` on that session, the bridge
-keeps the app's handler and passes requests to it under `app`. `session.reset` and the controlling client
-disconnecting drop the rules and forget the requests; the bridge stopping gives every session the app's
-handlers back.
+The app keeps its own handlers, and an idle bridge changes nothing. The bridge hooks each session when it
+is created, before the app can set handlers. While no rule applies, Electron gets the app's own handlers
+(or none, so Electron's default answers): the app's request handler is only wrapped to record what it
+answers. Requests are therefore recorded while a rule applies, or when the app has its own request
+handler. `*` does not cover `openExternal` (opening other programs) or device access (`hid`, `serial`,
+`usb`): they need a rule that names them. `session.reset` and the controlling client disconnecting drop
+the rules and forget the requests; the bridge stopping gives every session the app's handlers back.
 
-If the bridge starts after the app is ready (it was enabled late, not through `register`), it has seen no
-session and does not know the app's handlers, so it leaves permissions alone and `permission.policy`
-answers `UNSUPPORTED`.
+If the bridge starts after the app is ready (it was enabled late, not through `register`), it did not see
+the default session created and cannot know the app's handlers there, so it leaves them alone and
+`permission.policy` answers `UNSUPPORTED`.
 
 Through MCP, `app action=permissions` lists rules and requests, and with `permission` and `policy`
 (`allow`, `deny` or `app`) sets a rule first. Device pickers (USB, serial, HID, Bluetooth) are not

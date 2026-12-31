@@ -51,33 +51,26 @@ describe.each(versionModes())('permissions on Electron %s (%s mode)', (electron,
     return acted.data.observations.toasts.find((toast) => toast.startsWith('Notifications '));
   }
 
-  it('records requests, answers them by rule, and goes back to Electron’s default on reset', async () => {
+  it('answers requests by rule, records them, and leaves Electron’s default alone otherwise', async () => {
     client = await connect({ handshakePath: await launched() });
     const bridge = client;
-    // No handler in the app: Electron grants.
+    // No handler in the app and no rule: Electron's default grants, and the bridge stays out of it.
     expect(await ask(bridge)).toBe('Notifications granted');
+    expect((await bridge.call('permission.list', {})).data.requests).toEqual([]);
+
+    expect(
+      (await bridge.call('permission.policy', { permission: 'notifications', decision: 'deny' })).data,
+    ).toEqual({ default: 'app', rules: { notifications: 'deny' } });
+    expect(await ask(bridge)).toBe('Notifications denied');
     expect(
       (await bridge.call('permission.wait', { permission: 'notifications' })).data.request,
     ).toMatchObject({
       id: 'p1',
       permission: 'notifications',
-      outcome: 'allowed',
-      by: 'app',
-      target: expect.stringMatching(/^wc\d+$/) as unknown,
-      url: expect.stringMatching(/^file:/) as unknown,
-    });
-
-    expect(
-      (await bridge.call('permission.policy', { permission: 'notifications', decision: 'deny' })).data,
-    ).toEqual({
-      default: 'app',
-      rules: { notifications: 'deny' },
-    });
-    expect(await ask(bridge)).toBe('Notifications denied');
-    expect((await bridge.call('permission.wait', {})).data.request).toMatchObject({
-      id: 'p2',
       outcome: 'denied',
       by: 'bridge',
+      target: expect.stringMatching(/^wc\d+$/) as unknown,
+      url: expect.stringMatching(/^file:/) as unknown,
     });
 
     await bridge.call('session.reset', {});
