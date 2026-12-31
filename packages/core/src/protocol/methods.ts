@@ -7,6 +7,7 @@ import { interactMethods } from './methods/interact.js';
 import { mainMethods } from './methods/main.js';
 import { mockMethods } from './methods/mock.js';
 import { observeMethods } from './methods/observe.js';
+import { permissionMethods } from './methods/permission.js';
 import { pageMethods } from './methods/page.js';
 import { recordMethods } from './methods/record.js';
 import { sessionMethods } from './methods/session.js';
@@ -29,6 +30,7 @@ export const Methods = {
   ...mainMethods,
   ...downloadMethods,
   ...clipboardMethods,
+  ...permissionMethods,
   ...recordMethods,
 } as const satisfies Record<string, MethodDef>;
 

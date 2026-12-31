@@ -15,7 +15,7 @@ hosts), the **`eab` CLI**, and a typed **Node API**, plus **YAML flows** for tes
   response: dialogs, toasts, console errors, failed requests, IPC.
 - **See inside.** IPC on both sides with request/response correlation, renderer and main logs, crashes,
   network metadata, Redux / Zustand / MobX state, application and right-click menus, native dialogs,
-  downloads (saved without a save dialog and read back), the clipboard (read, write, put back).
+  downloads (saved without a save dialog and read back), the clipboard (read, write, put back), and permission prompts (camera, location, notifications: allow or deny by rule).
 - **Fake the server.** Answer page requests with fake responses or network errors to test empty, error,
   slow and offline states, from an agent or a flow (exported to Playwright as routes).
 - **Safe by default.** Off unless `EAB_ENABLE=1`; refuses packaged builds unless opted in; local socket
@@ -93,7 +93,7 @@ await app.call('action.run', { actions: [{ type: 'click', locator: { role: 'butt
 | [IPC](docs/ipc.md) | what is recorded, correlation, values policy |
 | [Logs and network](docs/logs-network.md) | sources, custom loggers, network metadata, mocking requests |
 | [State](docs/state.md) | `registerState`, the devtools shim, reads, dispatch |
-| [Main control](docs/main-control.md) | windows, menus (right-click too), downloads, clipboard, dialog stubs, `eval` |
+| [Main control](docs/main-control.md) | windows, menus (right-click too), downloads, clipboard, permissions, dialog stubs, `eval` |
 | [Bundlers](docs/bundlers.md) | electron-vite, Forge, webpack |
 | [Security](docs/security.md) | threat model and capabilities; [SECURITY.md](SECURITY.md) for reports |
 | [Architecture](docs/architecture.md) | packages, data flow, design decisions (ADRs) |

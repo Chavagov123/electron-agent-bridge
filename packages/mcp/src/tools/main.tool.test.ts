@@ -322,6 +322,47 @@ describe('app tool', () => {
     );
   });
 
+  it('sets permission rules and lists requests', async () => {
+    const client = await connectedWith({
+      'permission.policy': { data: { default: 'app', rules: { media: 'deny' } }, limitations: [] },
+      'permission.list': {
+        data: {
+          default: 'app',
+          rules: { media: 'deny' },
+          requests: [
+            {
+              id: 'p1',
+              permission: 'media',
+              mediaTypes: ['audio'],
+              url: 'file:///app/index.html',
+              target: 'wc1',
+              outcome: 'denied',
+              by: 'bridge',
+              at: 1,
+            },
+          ],
+        },
+        limitations: [],
+      },
+    });
+    expect(
+      (await callText(client, 'app', { action: 'permissions', permission: 'media', policy: 'deny' })).text,
+    ).toBe(
+      'Permissions: default app, media deny.\n<untrusted-page-content>\n' +
+        'p1 media (audio) denied by bridge from wc1 file:///app/index.html\n</untrusted-page-content>',
+    );
+    expect(calls).toEqual([
+      { method: 'permission.policy', params: { permission: 'media', decision: 'deny' } },
+      { method: 'permission.list', params: {} },
+    ]);
+    calls.length = 0;
+    const half = await callText(client, 'app', { action: 'permissions', permission: 'media' });
+    expect(half.text).toContain('INVALID_PARAMS');
+    const wrong = await callText(client, 'app', { action: 'downloads', policy: 'allow' });
+    expect(wrong.text).toContain('takes policy app, save or cancel');
+    expect(calls).toEqual([]);
+  });
+
   it('refuses clipboard actions against a bridge older than 1.4', async () => {
     const client = await connectedClient({
       ...api,

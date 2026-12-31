@@ -16,9 +16,9 @@ afterEach(closeClient);
 /**
  * Budget for the compact tool list (JSON of tools/list): about 3.9k tokens for all 15 tools. Raised from
  * 12k in 1.2 for annotations, when-to-use and return-shape text (TDQS; see docs/tool-quality.md), and to
- * 15.5k in 1.3 for the mock tool.
+ * 15.5k in 1.3 for the mock tool, and to 15.75k in 1.4 for the app tool's clipboard and permissions.
  */
-const COMPACT_BUDGET_CHARS = 15_500;
+const COMPACT_BUDGET_CHARS = 15_750;
 
 async function toolListChars(profile: 'compact' | 'full', capabilities: string[] = ['observe']) {
   const client = await connectedClient(

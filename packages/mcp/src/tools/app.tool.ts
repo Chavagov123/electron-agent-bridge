@@ -2,6 +2,7 @@ import {
   BridgeError,
   DOWNLOAD_POLICIES,
   MAX_CLIPBOARD_WRITE_CHARS,
+  type DownloadPolicy,
   type MethodData,
 } from '@electron-agent-bridge/core';
 import { z } from 'zod';
@@ -9,6 +10,7 @@ import { z } from 'zod';
 import { renderLimitations, untrusted } from '../render/text.js';
 import { useClipboard } from './app-clipboard.js';
 import { listDownloads, waitDownload } from './app-downloads.js';
+import { usePermissions } from './app-permissions.js';
 import { definedOf } from './defined.js';
 import { needProtocol } from './speaks.js';
 import { defineTool } from './tool.js';
@@ -27,9 +29,10 @@ export const appTool = defineTool({
     'path, or list items (context=true: the open right-click menu; open it with act, button "right"); ' +
     'downloads: list them, `policy` sets the next ones’ fate (save: to a bridge folder, no dialog); ' +
     'download: wait for the next to finish, `read` adds its text; clipboard: show it, or copy `text` ' +
-    '(undone on reset). Page content: snapshot and act; other main code: eval.',
+    '(undone on reset); permissions: list requests, `permission` + `policy` allow/deny/app sets a rule. ' +
+    'Page content: snapshot and act; other main code: eval.',
   inputSchema: {
-    action: z.enum(['info', 'window', 'menu', 'downloads', 'download', 'clipboard']),
+    action: z.enum(['info', 'window', 'menu', 'downloads', 'download', 'clipboard', 'permissions']),
     window: z.number().int().optional().describe('Window id (from info) for action=window.'),
     target: z
       .string()
@@ -47,9 +50,14 @@ export const appTool = defineTool({
     menuPath: z.array(z.string().max(256)).min(1).max(10).optional().describe('e.g. ["File", "Open…"]'),
     context: z.boolean().optional().describe('action=menu: the open context menu, not the application menu.'),
     policy: z
-      .enum(DOWNLOAD_POLICIES)
+      .enum([...DOWNLOAD_POLICIES, 'allow', 'deny'])
       .optional()
-      .describe('action=downloads: what happens to the next downloads.'),
+      .describe('downloads: app, save or cancel; permissions: app, allow or deny.'),
+    permission: z
+      .string()
+      .max(64)
+      .optional()
+      .describe('action=permissions: e.g. media, geolocation, notifications; "*" = all others.'),
     downloadId: z.string().max(32).optional().describe('action=download: this one (e.g. d1).'),
     url: z.string().min(1).max(2_000).optional().describe('action=download: URL glob, e.g. "*report*".'),
     timeoutMs: z.number().int().min(0).max(60_000).optional().describe('action=download: default 10000.'),
@@ -57,7 +65,7 @@ export const appTool = defineTool({
     text: z.string().max(MAX_CLIPBOARD_WRITE_CHARS).optional().describe('action=clipboard: copy this.'),
   },
   compactSchema: {
-    action: z.enum(['info', 'window', 'menu', 'downloads', 'download', 'clipboard']),
+    action: z.enum(['info', 'window', 'menu', 'downloads', 'download', 'clipboard', 'permissions']),
     window: z.number().optional().describe('Window id from info.'),
     target: z.string().optional().describe('Or the page it shows.'),
     windowAction: z
@@ -67,7 +75,8 @@ export const appTool = defineTool({
     menuId: z.string().optional(),
     menuPath: z.array(z.string()).optional(),
     context: z.boolean().optional(),
-    policy: z.enum(DOWNLOAD_POLICIES).optional(),
+    policy: z.enum([...DOWNLOAD_POLICIES, 'allow', 'deny']).optional(),
+    permission: z.string().optional(),
     downloadId: z.string().optional(),
     url: z.string().optional(),
     timeoutMs: z.number().optional(),
@@ -113,11 +122,13 @@ export const appTool = defineTool({
       case 'menu':
         return clickMenuItem(client, input);
       case 'downloads':
-        return listDownloads(client, input.policy);
+        return listDownloads(client, downloadPolicy(input.policy));
       case 'download':
         return waitDownload(client, input);
       case 'clipboard':
         return useClipboard(client, input.text);
+      case 'permissions':
+        return usePermissions(client, input.permission, input.policy);
     }
   },
 });
@@ -201,4 +212,12 @@ function renderWindow(window: WindowInfo): string {
     `window ${window.id}${page} ${JSON.stringify(window.title)} ${width}×${height} at ${x},${y}` +
     (flags.length === 0 ? '' : ` (${flags.join(', ')})`)
   );
+}
+
+/** A download policy, refusing the permission decisions `policy` also takes. */
+function downloadPolicy(policy: string | undefined): DownloadPolicy | undefined {
+  if (policy === undefined || (DOWNLOAD_POLICIES as readonly string[]).includes(policy)) {
+    return policy as DownloadPolicy | undefined;
+  }
+  throw new BridgeError('INVALID_PARAMS', `action=downloads takes policy app, save or cancel, not ${policy}`);
 }
