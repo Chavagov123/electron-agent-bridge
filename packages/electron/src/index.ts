@@ -91,12 +91,29 @@ export function enableAgentBridge(options: BridgeOptions = {}): BridgeStatus {
  * user's clipboard back at once). With the newer, asynchronous clipboard API still holding the bridge's
  * write, the quit is held until it is put back (at most 2 s), then started again. The check runs after
  * the app's own will-quit listeners (it is added at before-quit), and an app that held the quit itself
- * is left to finish it: the bridge then closes on the app's next quit.
+ * is left to finish it: the bridge then closes on the app's next quit. Electron can ignore a quit asked
+ * for right after a held one (seen on macOS, and on Windows with Electron 35): the bridge asks again until
+ * the quit starts (before-quit), never forcing an exit, and stops once it has, so an app that cancels its
+ * own quit is not asked over and over.
  */
+/** How often, and how many more times, a quit Electron ignored is asked for again. */
+const REQUIT_MS = 250;
+const REQUIT_TRIES = 8;
+
 function closeOnQuit(runtime: Runtime): void {
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> => (closing ??= runtime.close());
   let armed = false;
+  let quits = 0;
+  const quitAgain = (tries: number): void => {
+    const before = quits;
+    app.quit();
+    if (tries > 0) {
+      setTimeout(() => {
+        if (quits === before) quitAgain(tries - 1);
+      }, REQUIT_MS);
+    }
+  };
   const onWillQuit = (event: { preventDefault(): void; readonly defaultPrevented: boolean }): void => {
     armed = false;
     if (event.defaultPrevented) return;
@@ -106,10 +123,11 @@ function closeOnQuit(runtime: Runtime): void {
     }
     event.preventDefault();
     void close().finally(() => {
-      app.quit();
+      quitAgain(REQUIT_TRIES);
     });
   };
   app.on('before-quit', () => {
+    quits += 1;
     if (armed) return;
     armed = true;
     app.once('will-quit', onWillQuit);
