@@ -1,15 +1,16 @@
 import {
   BridgeError,
   DOWNLOAD_POLICIES,
-  parseVersion,
-  type Download,
-  type DownloadPolicy,
+  MAX_CLIPBOARD_WRITE_CHARS,
   type MethodData,
 } from '@electron-agent-bridge/core';
 import { z } from 'zod';
 
 import { renderLimitations, untrusted } from '../render/text.js';
+import { useClipboard } from './app-clipboard.js';
+import { listDownloads, waitDownload } from './app-downloads.js';
 import { definedOf } from './defined.js';
+import { needProtocol } from './speaks.js';
 import { defineTool } from './tool.js';
 import type { SessionManager } from '../session/session-manager.js';
 
@@ -21,14 +22,14 @@ export const appTool = defineTool({
   annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   requiresFeature: 'mainControl',
   description:
-    'The app’s main process. action=info returns versions and windows; action=window runs a ' +
-    'windowAction on a window, by its id from info or the `target` page it shows (close cannot be undone); ' +
-    'action=menu clicks a menu item by id or label path, or lists the items; context=true: the open ' +
-    'right-click menu (open it with act, button "right"); action=downloads lists downloads, `policy` sets ' +
-    'the next ones’ fate (save: to a bridge folder, no dialog); action=download waits for the next to ' +
-    'finish, `read` adds its text. For page content use snapshot and act; for anything else in main, eval.',
+    'The app’s main process. action=info: versions and windows; window: run windowAction on a window ' +
+    '(id from info, or its `target` page; close is final); menu: click an item by id or label ' +
+    'path, or list items (context=true: the open right-click menu; open it with act, button "right"); ' +
+    'downloads: list them, `policy` sets the next ones’ fate (save: to a bridge folder, no dialog); ' +
+    'download: wait for the next to finish, `read` adds its text; clipboard: show it, or copy `text` ' +
+    '(undone on reset). Page content: snapshot and act; other main code: eval.',
   inputSchema: {
-    action: z.enum(['info', 'window', 'menu', 'downloads', 'download']),
+    action: z.enum(['info', 'window', 'menu', 'downloads', 'download', 'clipboard']),
     window: z.number().int().optional().describe('Window id (from info) for action=window.'),
     target: z
       .string()
@@ -53,9 +54,10 @@ export const appTool = defineTool({
     url: z.string().min(1).max(2_000).optional().describe('action=download: URL glob, e.g. "*report*".'),
     timeoutMs: z.number().int().min(0).max(60_000).optional().describe('action=download: default 10000.'),
     read: z.boolean().optional().describe('action=download: include the file as text (first 32 KB).'),
+    text: z.string().max(MAX_CLIPBOARD_WRITE_CHARS).optional().describe('action=clipboard: copy this.'),
   },
   compactSchema: {
-    action: z.enum(['info', 'window', 'menu', 'downloads', 'download']),
+    action: z.enum(['info', 'window', 'menu', 'downloads', 'download', 'clipboard']),
     window: z.number().optional().describe('Window id from info.'),
     target: z.string().optional().describe('Or the page it shows.'),
     windowAction: z
@@ -70,6 +72,7 @@ export const appTool = defineTool({
     url: z.string().optional(),
     timeoutMs: z.number().optional(),
     read: z.boolean().optional(),
+    text: z.string().optional(),
   },
   async handle(input, { sessions }) {
     const client = await sessions.current();
@@ -113,6 +116,8 @@ export const appTool = defineTool({
         return listDownloads(client, input.policy);
       case 'download':
         return waitDownload(client, input);
+      case 'clipboard':
+        return useClipboard(client, input.text);
     }
   },
 });
@@ -140,13 +145,7 @@ async function clickMenuItem(
     throw new BridgeError('INVALID_PARAMS', 'action=menu takes one of menuId or menuPath, not both');
   }
   // A 1.2 runtime drops the unknown `menu` field and would click the application-menu item instead.
-  if (menu === 'context' && !speaksAtLeast(client.session.protocolVersion, 1, 3)) {
-    throw new BridgeError(
-      'UNSUPPORTED',
-      `the app's bridge speaks protocol ${client.session.protocolVersion}; context menus need 1.3`,
-      { hint: 'Update @electron-agent-bridge/electron in the app.' },
-    );
-  }
+  if (menu === 'context') needProtocol(client.session.protocolVersion, 1, 3, 'context menus');
   const result = await client.call('menu.click', {
     ...(input.menuId === undefined ? { path: input.menuPath ?? [] } : { id: input.menuId }),
     // Only when needed: a 1.2 runtime knows no `menu`.
@@ -156,12 +155,6 @@ async function clickMenuItem(
 }
 
 type MenuEntry = MethodData<'menu.read'>['items'][number];
-
-/** Whether a protocol version is at least `major.minor`. */
-function speaksAtLeast(version: string, major: number, minor: number): boolean {
-  const parsed = parseVersion(version);
-  return parsed !== undefined && (parsed.major > major || (parsed.major === major && parsed.minor >= minor));
-}
 
 /** One item, indented by depth: `  Open… (id file.open, Ctrl+O)`. */
 function renderMenuEntry(entry: MenuEntry): string {
@@ -174,41 +167,6 @@ function renderMenuEntry(entry: MenuEntry): string {
   ].filter((flag) => flag !== undefined);
   const label = entry.path.at(-1) ?? '';
   return `${'  '.repeat(entry.path.length - 1)}${label}${flags.length === 0 ? '' : ` (${flags.join(', ')})`}`;
-}
-
-/** action=downloads: set the policy when given, then list. */
-async function listDownloads(client: Client, policy: DownloadPolicy | undefined): Promise<string> {
-  if (policy !== undefined) await client.call('download.policy', { policy });
-  const { data } = await client.call('download.list', {});
-  const list =
-    data.downloads.length === 0 ? 'No downloads.' : untrusted(data.downloads.map(renderDownload).join('\n'));
-  return `Download policy: ${data.policy}.\n${list}`;
-}
-
-/** action=download: wait for one to finish, and with `read` show its text. */
-async function waitDownload(
-  client: Client,
-  input: {
-    downloadId?: string | undefined;
-    url?: string | undefined;
-    timeoutMs?: number | undefined;
-    read?: boolean | undefined;
-  },
-): Promise<string> {
-  const { data } = await client.call(
-    'download.wait',
-    definedOf({ id: input.downloadId, url: input.url, timeoutMs: input.timeoutMs }),
-    // The call must outlive the wait: if it gave up first, the runtime would still claim the download.
-    { timeoutMs: (input.timeoutMs ?? DEFAULT_DOWNLOAD_WAIT_MS) + RPC_MARGIN_MS },
-  );
-  const head = untrusted(renderDownload(data.download));
-  if (input.read !== true) return head;
-  if (!data.download.readable) {
-    return `${head}\nNot readable: only completed downloads saved under policy save can be read.`;
-  }
-  const file = await client.call('download.read', { id: data.download.id, maxBytes: READ_BYTES });
-  const cut = file.data.truncated ? ` (first ${READ_BYTES} of ${file.data.bytes} bytes)` : '';
-  return `${head}\nContent${cut}:\n${untrusted(file.data.content)}`;
 }
 
 /** The id of the window showing a page, given the page's id or name as listed by targets. */
@@ -229,27 +187,6 @@ async function windowOf(
     });
   }
   return window.id;
-}
-
-/** `download.wait`'s own default, and how much longer the call waits for its answer. */
-const DEFAULT_DOWNLOAD_WAIT_MS = 10_000;
-const RPC_MARGIN_MS = 5_000;
-
-/** Bytes of a download `read` shows. */
-const READ_BYTES = 32 * 1024;
-
-function renderDownload(download: Download): string {
-  const size =
-    download.totalBytes > 0 && download.receivedBytes !== download.totalBytes
-      ? `${download.receivedBytes} of ${download.totalBytes} B`
-      : `${download.receivedBytes} B`;
-  const page = download.target === undefined ? '' : ` from ${download.target}`;
-  const flags = [download.policy === 'save' ? 'saved by the bridge' : `policy ${download.policy}`];
-  if (download.readable) flags.push('readable');
-  return (
-    `${download.id} ${download.state} ${JSON.stringify(download.filename)} ${download.mimeType || '?'} ${size}` +
-    `${page} ${download.url} (${flags.join(', ')})`
-  );
 }
 
 function renderWindow(window: WindowInfo): string {

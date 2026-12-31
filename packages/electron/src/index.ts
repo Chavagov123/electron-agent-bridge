@@ -8,6 +8,7 @@ import {
   Menu,
   MessageChannelMain,
   app,
+  clipboard,
   dialog,
   ipcMain,
   net,
@@ -21,6 +22,7 @@ import { startRuntime, type Runtime } from './runtime/composition-root.js';
 import { evaluateGate } from './runtime/gate.js';
 import { claimRuntime, existingRuntime, releaseRuntime } from './runtime/singleton.js';
 import type { UtilityProcessLike } from './ipc/utility-capture.js';
+import type { ClipboardItemClass } from './main-control/clipboard-ports.js';
 import type { MenuLike } from './main-control/menu.js';
 import type { NetLike } from './network/main-network.js';
 import { pageLayout } from './targets/page-layout.js';
@@ -84,6 +86,58 @@ export function enableAgentBridge(options: BridgeOptions = {}): BridgeStatus {
   return status;
 }
 
+/**
+ * Close the runtime when the app quits. Usually that needs no waiting (the older clipboard API puts the
+ * user's clipboard back at once). With the newer, asynchronous clipboard API still holding the bridge's
+ * write, the quit is held until it is put back (at most 2 s), then started again. The check runs after
+ * the app's own will-quit listeners (it is added at before-quit), and an app that held the quit itself
+ * is left to finish it: the bridge then closes on the app's next quit. Electron can ignore a quit asked
+ * for right after a held one (seen on macOS, and on Windows with Electron 35): the bridge asks again until
+ * the quit starts (before-quit), never forcing an exit, and stops once it has, so an app that cancels its
+ * own quit is not asked over and over.
+ */
+/** How often, and how many more times, a quit Electron ignored is asked for again. */
+const REQUIT_MS = 250;
+const REQUIT_TRIES = 8;
+
+function closeOnQuit(runtime: Runtime): void {
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => (closing ??= runtime.close());
+  let armed = false;
+  let quits = 0;
+  const quitAgain = (tries: number): void => {
+    const before = quits;
+    app.quit();
+    if (tries > 0) {
+      setTimeout(() => {
+        if (quits === before) quitAgain(tries - 1);
+      }, REQUIT_MS);
+    }
+  };
+  const onWillQuit = (event: { preventDefault(): void; readonly defaultPrevented: boolean }): void => {
+    armed = false;
+    if (event.defaultPrevented) return;
+    if (!runtime.restoresOnQuit()) {
+      void close();
+      return;
+    }
+    event.preventDefault();
+    void close().finally(() => {
+      quitAgain(REQUIT_TRIES);
+    });
+  };
+  app.on('before-quit', () => {
+    quits += 1;
+    if (armed) return;
+    armed = true;
+    app.once('will-quit', onWillQuit);
+  });
+  // A quit without before-quit (the system ending the session): close without waiting.
+  app.on('will-quit', () => {
+    if (!armed) void close();
+  });
+}
+
 async function start(options: BridgeOptions): Promise<Runtime | undefined> {
   try {
     const runtime = await startRuntime(
@@ -101,6 +155,9 @@ async function start(options: BridgeOptions): Promise<Runtime | undefined> {
         // MenuItem.click is typed as a bare `Function`; it is called with Electron's own arguments.
         applicationMenu: () => Menu.getApplicationMenu() as unknown as MenuLike | null,
         menuPrototype: Menu.prototype,
+        clipboard,
+        // Electron 40+ only; read off the module so older versions (no such export) still load.
+        clipboardItem: (electron as { ClipboardItem?: ClipboardItemClass }).ClipboardItem,
         dialog,
         electron,
         utilityProcess: utilityProcess as unknown as UtilityProcessLike,
@@ -109,9 +166,7 @@ async function start(options: BridgeOptions): Promise<Runtime | undefined> {
       },
       configFromEnvironment(options),
     );
-    app.once('will-quit', () => {
-      void runtime.close();
-    });
+    closeOnQuit(runtime);
     return runtime;
   } catch (error) {
     // Never break the host: report and stay off.

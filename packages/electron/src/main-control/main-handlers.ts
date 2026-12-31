@@ -5,6 +5,8 @@ import { BridgeError, ok } from '@electron-agent-bridge/core';
 import type { App } from 'electron';
 
 import type { MethodHandlers } from '../control/rpc-session.js';
+import { Clipboard } from './clipboard.js';
+import { clipboardPort, type ClipboardItemClass } from './clipboard-ports.js';
 import { ContextMenus } from './context-menus.js';
 import { DialogStubs } from './dialog-stubs.js';
 import { Downloads, type DownloadSessionLike } from './downloads.js';
@@ -25,6 +27,10 @@ export interface MainControlHost {
   readonly defaultSession?: () => DownloadSessionLike;
   /** `Menu.prototype`: its `popup` is wrapped to see context menus; without it they are not seen. */
   readonly menuPrototype?: object;
+  /** Electron's `clipboard`; without it (or with an API the bridge does not know) clipboard methods answer `UNSUPPORTED`. */
+  readonly clipboard?: unknown;
+  /** Electron's `ClipboardItem` class (Electron 40 and later), to write with the newer clipboard API. */
+  readonly clipboardItem?: ClipboardItemClass | undefined;
 }
 
 export interface MainControl {
@@ -40,11 +46,18 @@ export interface MainControl {
     | 'download.list'
     | 'download.wait'
     | 'download.read'
+    | 'clipboard.read'
+    | 'clipboard.write'
   >;
-  /** Undo what automation changed in the main process (dialog stubs, download policy and files). */
-  restore(): void;
+  /**
+   * Undo what automation changed in the main process: dialog stubs, download policy and files, and the
+   * clipboard (when it still holds the bridge's write).
+   */
+  restore(): Promise<void>;
   /** `restore`, and stop watching downloads and context menus. */
-  stop(): void;
+  stop(): Promise<void>;
+  /** Whether quitting should wait for `stop`: the asynchronous clipboard API may still hold the bridge's write. */
+  restoresOnQuit(): boolean;
 }
 
 /** Handlers of FR9: app info, windows, application menu, dialog stubs and main-process evaluation. */
@@ -59,6 +72,11 @@ export function createMainControl(host: MainControlHost): MainControl {
   contextMenus?.start();
   const noContextMenus = (): never => {
     throw new BridgeError('UNSUPPORTED', 'context menus are not watched in this runtime');
+  };
+  const port = clipboardPort(host.clipboard, host.clipboardItem);
+  const clipboard = port === undefined ? undefined : new Clipboard(port);
+  const noClipboard = (): never => {
+    throw new BridgeError('UNSUPPORTED', 'the clipboard is not reachable in this runtime');
   };
   const noDownloads = (): never => {
     throw new BridgeError('UNSUPPORTED', 'downloads are not watched in this runtime');
@@ -104,15 +122,20 @@ export function createMainControl(host: MainControlHost): MainControl {
       'download.list': () => (downloads ?? noDownloads()).list(),
       'download.wait': (input) => (downloads ?? noDownloads()).wait(input),
       'download.read': (input) => (downloads ?? noDownloads()).read(input),
+      'clipboard.read': (input) => (clipboard ?? noClipboard()).read(input),
+      'clipboard.write': (input) => (clipboard ?? noClipboard()).write(input),
     },
-    restore: () => {
+    restore: async () => {
       dialogs.restore();
       downloads?.restore();
+      await clipboard?.restore();
     },
-    stop: () => {
+    restoresOnQuit: () => clipboard?.holdsQuit === true,
+    stop: async () => {
       dialogs.restore();
       downloads?.stop();
       contextMenus?.stop();
+      await clipboard?.restore();
     },
   };
 }

@@ -1,6 +1,6 @@
 # Main-process control
 
-The `app` tool (`app.info`, `window.control`, `menu.click`, `menu.read`, downloads), and, only where the app grants the `eval`
+The `app` tool (`app.info`, `window.control`, `menu.click`, `menu.read`, downloads, clipboard), and, only where the app grants the `eval`
 capability, the `dialogs` and `eval` tools (`dialog.stub`, `main.eval`).
 
 ## App, windows, menus (capabilities `observe` / `interact`)
@@ -64,6 +64,38 @@ back to `app`, forget the downloads and delete the files the bridge saved.
 Through MCP, `app action=downloads policy=save` sets the policy and lists downloads, and
 `app action=download read=true` waits for the next download and shows its text. Downloads need the
 runtime in the main process, so attach mode does not have them.
+
+## Clipboard (1.4)
+
+The bridge reads and writes the system clipboard from the main process, so an agent can check what a
+Copy button copied and paste test data into the app. The clipboard is shared with every other program
+of the user, so both methods need `interact`: an observer never sees what the user copied elsewhere.
+
+- **`clipboard.read`** returns the text, the HTML when there is some, the formats on the clipboard
+  (`text/plain`, `text/html`, `image/png`…) and the size of an image (not its pixels). Text and HTML
+  are clipped to `maxChars` (64 KB by default, at most 1 MB), with `truncated`. Reading changes nothing.
+- **`clipboard.write`** replaces the clipboard with `text`, `html` or both.
+
+Before its first write the bridge keeps everything the clipboard held: text, HTML, RTF and images.
+`session.reset`, the controlling client disconnecting and the bridge stopping put that back, but only
+while the clipboard still holds the bridge's last write. If the app or the user copied something since,
+that is kept: the bridge never overwrites a newer copy. Operations run one at a time, so a read right
+after a reset sees the clipboard put back. When the app quits, the clipboard is put back too: at once
+with the older API (Electron 35 to 39); with the newer one (40 and later) the quit waits for it (at most
+2 s) and then starts again, so the app's quit handlers run a second time. An app that holds its own
+quit (to save data first) is left to finish it. A write the clipboard does not take
+(on Windows, while another program holds it open) fails instead of reporting success, so an agent never
+pastes what the user had copied by mistake.
+
+To test pasting, write the text, click the field and press the paste shortcut with `act`
+(`Control+V`, or `Meta+V` on macOS). On macOS the bridge adds the editing command a real keystroke runs
+(`copy`, `cut`, `paste`, `selectAll`, `undo`, `redo`) to `Meta+` shortcuts, which key events alone do
+not trigger there.
+
+Through MCP, `app action=clipboard` shows the clipboard (as untrusted text) and
+`app action=clipboard text="…"` copies text. The clipboard needs the runtime in the main process, so
+attach mode does not have it. Electron 40 and later have a newer, promise-based clipboard API; the
+bridge uses whichever one the app's Electron has.
 
 ## Dialog stubs and evaluation (capability `eval`)
 

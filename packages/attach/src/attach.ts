@@ -60,6 +60,13 @@ const MAIN_ONLY = new Set<MethodName>([
   'menu.click',
   'dialog.stub',
   'main.eval',
+  'menu.read',
+  'download.policy',
+  'download.list',
+  'download.wait',
+  'download.read',
+  'clipboard.read',
+  'clipboard.write',
 ]);
 const Version = z.object({
   Browser: z.string().optional(),
