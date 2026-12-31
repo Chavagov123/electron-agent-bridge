@@ -104,22 +104,27 @@ describe.each(versionModes())('clipboard on Electron %s (%s mode)', (electron, m
     });
   });
 
-  it('puts the clipboard back when the app quits', async () => {
-    client = await connect({ handshakePath: await launched() });
-    const before = (await client.call('clipboard.read', {})).data.text;
-    await client.call('clipboard.write', { text: 'left by a test' });
+  it.each(['quit', 'quit-after-saving'])(
+    'puts the clipboard back when the app quits (%s)',
+    async (command) => {
+      client = await connect({ handshakePath: await launched() });
+      const before = (await client.call('clipboard.read', {})).data.text;
+      await client.call('clipboard.write', { text: 'left by a test' });
 
-    const quitting = app!;
-    await quitting.command('quit');
-    await waitFor(() => !isAlive(quitting.pid), { timeoutMs: 10_000, what: 'the app to quit' });
-    client.close();
-    await quitting.dispose();
-    endpoint?.cleanup();
+      const quitting = app!;
+      await quitting.command(command);
+      await waitFor(() => !isAlive(quitting.pid), { timeoutMs: 10_000, what: 'the app to quit' });
+      // An app that held its own quit got to finish it.
+      if (command === 'quit-after-saving') expect(quitting.output().stdout).toContain('EAB_FIXTURE_SAVED');
+      client.close();
+      await quitting.dispose();
+      endpoint?.cleanup();
 
-    // A fresh app reads what the clipboard holds now.
-    client = await connect({ handshakePath: await launched() });
-    expect((await client.call('clipboard.read', {})).data.text).toBe(before);
-  });
+      // A fresh app reads what the clipboard holds now.
+      client = await connect({ handshakePath: await launched() });
+      expect((await client.call('clipboard.read', {})).data.text).toBe(before);
+    },
+  );
 
   it('keeps the clipboard from observers', async () => {
     const handshake = await launched();

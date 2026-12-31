@@ -86,6 +86,40 @@ export function enableAgentBridge(options: BridgeOptions = {}): BridgeStatus {
   return status;
 }
 
+/**
+ * Close the runtime when the app quits. Usually that needs no waiting (the older clipboard API puts the
+ * user's clipboard back at once). With the newer, asynchronous clipboard API still holding the bridge's
+ * write, the quit is held until it is put back (at most 2 s), then started again. The check runs after
+ * the app's own will-quit listeners (it is added at before-quit), and an app that held the quit itself
+ * is left to finish it: the bridge then closes on the app's next quit.
+ */
+function closeOnQuit(runtime: Runtime): void {
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => (closing ??= runtime.close());
+  let armed = false;
+  const onWillQuit = (event: { preventDefault(): void; readonly defaultPrevented: boolean }): void => {
+    armed = false;
+    if (event.defaultPrevented) return;
+    if (!runtime.restoresOnQuit()) {
+      void close();
+      return;
+    }
+    event.preventDefault();
+    void close().finally(() => {
+      app.quit();
+    });
+  };
+  app.on('before-quit', () => {
+    if (armed) return;
+    armed = true;
+    app.once('will-quit', onWillQuit);
+  });
+  // A quit without before-quit (the system ending the session): close without waiting.
+  app.on('will-quit', () => {
+    if (!armed) void close();
+  });
+}
+
 async function start(options: BridgeOptions): Promise<Runtime | undefined> {
   try {
     const runtime = await startRuntime(
@@ -114,24 +148,7 @@ async function start(options: BridgeOptions): Promise<Runtime | undefined> {
       },
       configFromEnvironment(options),
     );
-    app.once('will-quit', (event) => {
-      if (!runtime.restoresOnQuit()) {
-        void runtime.close();
-        return;
-      }
-      // The clipboard still holds the bridge's test data: put the user's back before the app is gone.
-      event.preventDefault();
-      void runtime.close().finally(() => {
-        const second = { quitting: false };
-        app.once('will-quit', () => {
-          second.quitting = true;
-        });
-        app.quit();
-        // Electron 35 to 39 ignore a second quit once the windows are gone: finish the quit the app began
-        // (its own before-quit and will-quit handlers have run already).
-        if (!second.quitting && BrowserWindow.getAllWindows().length === 0) app.exit(0);
-      });
-    });
+    closeOnQuit(runtime);
     return runtime;
   } catch (error) {
     // Never break the host: report and stay off.

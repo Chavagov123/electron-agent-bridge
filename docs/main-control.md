@@ -80,8 +80,10 @@ Before its first write the bridge keeps everything the clipboard held: text, HTM
 `session.reset`, the controlling client disconnecting and the bridge stopping put that back, but only
 while the clipboard still holds the bridge's last write. If the app or the user copied something since,
 that is kept: the bridge never overwrites a newer copy. Operations run one at a time, so a read right
-after a reset sees the clipboard put back. When the app quits while the clipboard still holds the
-bridge's write, the quit waits for it to be put back (at most 2 s). A write the clipboard does not take
+after a reset sees the clipboard put back. When the app quits, the clipboard is put back too: at once
+with the older API (Electron 35 to 39); with the newer one (40 and later) the quit waits for it (at most
+2 s) and then starts again, so the app's quit handlers run a second time. An app that holds its own
+quit (to save data first) is left to finish it. A write the clipboard does not take
 (on Windows, while another program holds it open) fails instead of reporting success, so an agent never
 pastes what the user had copied by mistake.
 

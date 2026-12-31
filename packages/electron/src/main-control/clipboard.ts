@@ -27,6 +27,8 @@ export class Clipboard {
   #saved: SavedClipboard | undefined;
   #written: Written | undefined;
   #queue: Promise<unknown> = Promise.resolve();
+  /** Writes asked for and not finished: the clipboard may already hold one. */
+  #writing = 0;
 
   constructor(port: ClipboardPort) {
     this.#port = port;
@@ -47,22 +49,34 @@ export class Clipboard {
   }
 
   write(input: MethodParams<'clipboard.write'>): Promise<Envelope<MethodData<'clipboard.write'>>> {
+    this.#writing += 1;
     return this.#serial(async () => {
-      this.#saved ??= await this.#port.save();
-      await this.#port.write({
-        ...(input.text === undefined ? {} : { text: input.text }),
-        ...(input.html === undefined ? {} : { html: input.html }),
-      });
-      const now = await this.#port.read();
-      // A write can fail silently (on Windows, while another program holds the clipboard open): then the
-      // clipboard still holds the user's data, which a paste would put into the app.
-      if (!holds(now, input)) {
-        throw new BridgeError('INTERNAL', 'the clipboard did not take the write', {
-          hint: 'Another program may be holding the clipboard; try again.',
+      try {
+        const before = await this.#port.read();
+        // Until a write took, what is there now is the user's latest: keep that one.
+        if (this.#written === undefined) this.#saved = await this.#port.save();
+        await this.#port.write({
+          ...(input.text === undefined ? {} : { text: input.text }),
+          ...(input.html === undefined ? {} : { html: input.html }),
         });
+        const now = await this.#port.read();
+        if (!holds(now, input)) {
+          // Changed all the same (the platform altered the data, e.g. cut it at a NUL): remember it, so
+          // the user's clipboard is still put back.
+          if (now.text !== before.text || now.html !== before.html) {
+            this.#written = { text: now.text, html: now.html };
+          }
+          // A write can also fail silently (on Windows, while another program holds the clipboard open):
+          // then it still holds the user's data, which a paste would put into the app.
+          throw new BridgeError('INTERNAL', 'the clipboard did not take the write', {
+            hint: 'Another program may be holding the clipboard; try again.',
+          });
+        }
+        this.#written = { text: now.text, html: now.html };
+        return ok({ formats: now.formats });
+      } finally {
+        this.#writing -= 1;
       }
-      this.#written = { text: now.text, html: now.html };
-      return ok({ formats: now.formats });
     });
   }
 
@@ -86,9 +100,14 @@ export class Clipboard {
     });
   }
 
-  /** Whether the clipboard may still hold the bridge's write, so `restore` has something to put back. */
+  /** Whether the clipboard may hold the bridge's write (one done or under way), so `restore` may have work. */
   get pending(): boolean {
-    return this.#written !== undefined;
+    return this.#written !== undefined || this.#writing > 0;
+  }
+
+  /** Whether a quit should wait for `restore`: only the asynchronous API needs time to put things back. */
+  get holdsQuit(): boolean {
+    return this.#port.async && this.pending;
   }
 
   #serial<T>(operation: () => Promise<T>): Promise<T> {

@@ -56,7 +56,7 @@ export interface MainControl {
   restore(): Promise<void>;
   /** `restore`, and stop watching downloads and context menus. */
   stop(): Promise<void>;
-  /** Whether the clipboard may still hold the bridge's write: then quitting should wait for `stop`. */
+  /** Whether quitting should wait for `stop`: the asynchronous clipboard API may still hold the bridge's write. */
   restoresOnQuit(): boolean;
 }
 
@@ -130,7 +130,7 @@ export function createMainControl(host: MainControlHost): MainControl {
       downloads?.restore();
       await clipboard?.restore();
     },
-    restoresOnQuit: () => clipboard?.pending === true,
+    restoresOnQuit: () => clipboard?.holdsQuit === true,
     stop: async () => {
       dialogs.restore();
       downloads?.stop();

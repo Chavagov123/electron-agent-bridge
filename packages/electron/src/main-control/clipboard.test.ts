@@ -5,6 +5,7 @@ import type { ClipboardContent, ClipboardPort, SavedClipboard } from './clipboar
 
 /** An in-memory clipboard behind the port interface: what someone copied, and every write. */
 class FakePort implements ClipboardPort {
+  async = true;
   content: ClipboardContent = { text: '', html: '', formats: [] };
   writes = 0;
   failPut = false;
@@ -147,5 +148,46 @@ describe('Clipboard', () => {
     };
     const clipboard = new Clipboard(port);
     await expect(clipboard.write({ text: 'a\nb', html: '<b>a</b>' })).resolves.toMatchObject({ data: {} });
+  });
+
+  it('keeps the user’s latest copy while no write has taken yet', async () => {
+    const port = new FakePort();
+    port.copy('A');
+    const clipboard = new Clipboard(port);
+    port.dropWrites = true;
+    await expect(clipboard.write({ text: 'X' })).rejects.toMatchObject({ code: 'INTERNAL' });
+    // The user copies something else before the agent tries again.
+    port.copy('B');
+    port.dropWrites = false;
+    await clipboard.write({ text: 'X' });
+    await clipboard.restore();
+    expect(port.content.text).toBe('B');
+  });
+
+  it('puts the user’s clipboard back after a write the platform altered', async () => {
+    const port = new FakePort();
+    port.copy('user');
+    // Windows cuts text at a NUL.
+    port.write = (data) => {
+      port.copy((data.text ?? '').split('\u0000')[0] ?? '');
+      return Promise.resolve();
+    };
+    const clipboard = new Clipboard(port);
+    await expect(clipboard.write({ text: 'a\u0000b' })).rejects.toMatchObject({ code: 'INTERNAL' });
+    expect([port.content.text, clipboard.pending]).toEqual(['a', true]);
+    await clipboard.restore();
+    expect(port.content.text).toBe('user');
+  });
+
+  it('counts a write under way as pending, and holds a quit only for the asynchronous API', async () => {
+    const port = new FakePort();
+    const clipboard = new Clipboard(port);
+    const writing = clipboard.write({ text: 'x' });
+    expect([clipboard.pending, clipboard.holdsQuit]).toEqual([true, true]);
+    await writing;
+    const legacy = Object.assign(new FakePort(), { async: false });
+    const older = new Clipboard(legacy);
+    await older.write({ text: 'x' });
+    expect([older.pending, older.holdsQuit]).toEqual([true, false]);
   });
 });

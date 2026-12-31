@@ -14,6 +14,8 @@ export interface SavedClipboard {
 
 /** The clipboard behind one interface, whichever API the Electron version has. */
 export interface ClipboardPort {
+  /** Whether the API is asynchronous (Electron 40+): then putting the clipboard back takes real time. */
+  readonly async: boolean;
   read(): Promise<ClipboardContent>;
   write(data: { text?: string; html?: string }): Promise<void>;
   save(): Promise<SavedClipboard>;
@@ -59,6 +61,7 @@ export function clipboardPort(clipboard: unknown, itemClass?: ClipboardItemClass
 
 export function legacyPort(clipboard: LegacyClipboardLike): ClipboardPort {
   return {
+    async: false,
     read: () => {
       const formats = clipboard.availableFormats();
       const image = clipboard.readImage();
@@ -96,6 +99,7 @@ export function legacyPort(clipboard: LegacyClipboardLike): ClipboardPort {
 
 export function modernPort(clipboard: ModernClipboardLike, itemClass: ClipboardItemClass): ClipboardPort {
   return {
+    async: true,
     read: async () => {
       const items = await clipboard.read();
       const formats = [...new Set(items.flatMap((item) => item.types))];

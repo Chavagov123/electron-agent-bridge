@@ -18,6 +18,19 @@ runFixture(async () => {
     // What the app (and any child process it spawns) can see of the session token.
     'env-token': () => process.env.EAB_TOKEN ?? null,
     // Quit the way a user does (app.quit, so will-quit runs), after replying.
+    // An app that holds its own quit to save data first, then quits again.
+    'quit-after-saving': () => {
+      const { app } = require('electron');
+      app.once('will-quit', (event) => {
+        event.preventDefault();
+        setTimeout(() => {
+          process.stdout.write('EAB_FIXTURE_SAVED\n');
+          app.quit();
+        }, 300);
+      });
+      setTimeout(() => app.quit(), 50);
+      return true;
+    },
     quit: () => {
       setTimeout(() => require('electron').app.quit(), 50);
       return true;

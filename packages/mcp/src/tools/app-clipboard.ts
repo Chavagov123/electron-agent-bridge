@@ -23,8 +23,14 @@ export async function useClipboard(client: Client, text: string | undefined): Pr
   return renderClipboard(data);
 }
 
+/** A MIME type; other format names (any program can make one up) are only counted. */
+const MIME_TYPE = /^[a-z][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/i;
+
 function renderClipboard(data: MethodData<'clipboard.read'>): string {
-  const formats = data.formats.length === 0 ? 'empty' : data.formats.join(', ');
+  const named = data.formats.filter((format) => format.length <= 64 && MIME_TYPE.test(format));
+  const others = data.formats.length - named.length;
+  const listed = [...named, ...(others === 0 ? [] : [`${others} other format${others === 1 ? '' : 's'}`])];
+  const formats = listed.length === 0 ? 'empty' : listed.join(', ');
   const image = data.image === undefined ? '' : `; image ${data.image.width}×${data.image.height}`;
   const cut = data.truncated ? ` (first ${SHOW_CHARS} characters)` : '';
   const head = `Clipboard (${formats}${image})${cut}:`;
