@@ -98,6 +98,11 @@
     showToast(copied ? 'Order id copied' : 'Copy failed');
   });
 
+  // Asks for a permission and shows the answer.
+  document.getElementById('ask-notifications').addEventListener('click', async () => {
+    showToast(`Notifications ${await Notification.requestPermission()}`);
+  });
+
   // Keyboard shortcut: Ctrl/Cmd+S submits the form.
   document.addEventListener('keydown', (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {

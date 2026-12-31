@@ -12,6 +12,12 @@ const path = require('node:path');
 const { createFixtureWindow, handleCommands, runFixture } = require('@eab-fixtures/fixture-kit');
 
 runFixture(async () => {
+  // An app with its own permission handler: it refuses notifications and grants the rest.
+  if (process.env.FIXTURE_PERMISSION_HANDLER === '1') {
+    require('electron').session.defaultSession.setPermissionRequestHandler(
+      (_contents, permission, callback) => callback(permission !== 'notifications'),
+    );
+  }
   const window = await createFixtureWindow({ file: path.join(__dirname, 'index.html'), name: 'app-basic' });
   const page = (script) => window.webContents.executeJavaScript(script);
   handleCommands({

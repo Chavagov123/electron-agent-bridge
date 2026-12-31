@@ -12,6 +12,7 @@ import { DialogStubs } from './dialog-stubs.js';
 import { Downloads, type DownloadSessionLike } from './downloads.js';
 import { evaluateInMain } from './main-eval.js';
 import { clickMenu, menuEntries, type MenuLike } from './menu.js';
+import { Permissions, type PermissionSessionLike } from './permissions.js';
 import { controlWindow, windowInfo, type WindowsLike } from './windows.js';
 
 /** The Electron main-process objects main control works on. */
@@ -24,7 +25,7 @@ export interface MainControlHost {
   readonly electron: unknown;
   readonly electronVersion: string;
   /** The default session (valid once the app is ready); without it downloads are not handled. */
-  readonly defaultSession?: () => DownloadSessionLike;
+  readonly defaultSession?: () => DownloadSessionLike & PermissionSessionLike;
   /** `Menu.prototype`: its `popup` is wrapped to see context menus; without it they are not seen. */
   readonly menuPrototype?: object;
   /** Electron's `clipboard`; without it (or with an API the bridge does not know) clipboard methods answer `UNSUPPORTED`. */
@@ -48,13 +49,16 @@ export interface MainControl {
     | 'download.read'
     | 'clipboard.read'
     | 'clipboard.write'
+    | 'permission.policy'
+    | 'permission.list'
+    | 'permission.wait'
   >;
   /**
-   * Undo what automation changed in the main process: dialog stubs, download policy and files, and the
-   * clipboard (when it still holds the bridge's write).
+   * Undo what automation changed in the main process: dialog stubs, download policy and files, permission
+   * rules, and the clipboard (when it still holds the bridge's write).
    */
   restore(): Promise<void>;
-  /** `restore`, and stop watching downloads and context menus. */
+  /** `restore`, stop watching downloads and context menus, and give sessions the app's permission handlers. */
   stop(): Promise<void>;
   /** Whether quitting should wait for `stop`: the asynchronous clipboard API may still hold the bridge's write. */
   restoresOnQuit(): boolean;
@@ -67,6 +71,13 @@ export function createMainControl(host: MainControlHost): MainControl {
   const downloads =
     defaultSession === undefined ? undefined : new Downloads({ app: host.app, defaultSession });
   downloads?.start();
+  // With a real session (not in unit tests of other features): every session gets the bridge's handlers.
+  const permissions =
+    defaultSession === undefined ? undefined : new Permissions({ app: host.app, defaultSession });
+  permissions?.start();
+  const noPermissions = (): never => {
+    throw new BridgeError('UNSUPPORTED', 'permissions are not watched in this runtime');
+  };
   const contextMenus =
     host.menuPrototype === undefined ? undefined : new ContextMenus(host.menuPrototype, host.windows);
   contextMenus?.start();
@@ -124,16 +135,21 @@ export function createMainControl(host: MainControlHost): MainControl {
       'download.read': (input) => (downloads ?? noDownloads()).read(input),
       'clipboard.read': (input) => (clipboard ?? noClipboard()).read(input),
       'clipboard.write': (input) => (clipboard ?? noClipboard()).write(input),
+      'permission.policy': (input) => (permissions ?? noPermissions()).setPolicy(input),
+      'permission.list': () => (permissions ?? noPermissions()).list(),
+      'permission.wait': (input) => (permissions ?? noPermissions()).wait(input),
     },
     restore: async () => {
       dialogs.restore();
       downloads?.restore();
+      permissions?.restore();
       await clipboard?.restore();
     },
     restoresOnQuit: () => clipboard?.holdsQuit === true,
     stop: async () => {
       dialogs.restore();
       downloads?.stop();
+      permissions?.stop();
       contextMenus?.stop();
       await clipboard?.restore();
     },

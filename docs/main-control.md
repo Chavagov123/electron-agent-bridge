@@ -1,6 +1,6 @@
 # Main-process control
 
-The `app` tool (`app.info`, `window.control`, `menu.click`, `menu.read`, downloads, clipboard), and, only where the app grants the `eval`
+The `app` tool (`app.info`, `window.control`, `menu.click`, `menu.read`, downloads, clipboard, permissions), and, only where the app grants the `eval`
 capability, the `dialogs` and `eval` tools (`dialog.stub`, `main.eval`).
 
 ## App, windows, menus (capabilities `observe` / `interact`)
@@ -96,6 +96,40 @@ Through MCP, `app action=clipboard` shows the clipboard (as untrusted text) and
 `app action=clipboard text="…"` copies text. The clipboard needs the runtime in the main process, so
 attach mode does not have it. Electron 40 and later have a newer, promise-based clipboard API; the
 bridge uses whichever one the app's Electron has.
+
+## Permissions (1.4)
+
+When a page asks for the camera or microphone (`media`), location (`geolocation`), notifications, MIDI
+and so on, Electron asks the session's permission handler. The bridge sees every such request and can
+answer it, so a run neither stalls on the app's own "Allow?" prompt nor depends on what it answers.
+
+- **`permission.list`** (`observe`): the rules, and the requests since the session started (or the
+  last reset), oldest first: id (`p1`…), permission, media types for `media`, the page's URL (secret-
+  looking query values redacted) and target, the outcome (`allowed`, `denied`, or `pending` while the
+  app's handler decides) and who answered (`bridge` or `app`).
+- **`permission.policy`** (`interact`): answer one permission from now on, or with `*` every permission
+  without a rule of its own: `allow`, `deny`, or `app` (the default: the app's own handler answers, or
+  Electron's default, which grants). Rules answer permission checks too (`navigator.permissions.query`,
+  and the checks Chromium makes before asking).
+- **`permission.wait`** (`observe`, default 10 s, at most 60 s): the oldest request no earlier wait
+  returned, optionally of one permission. A permission a check already grants needs no request, so
+  only requests show up.
+
+The app keeps its own handlers, and an idle bridge changes nothing. The bridge hooks each session when it
+is created, before the app can set handlers. While no rule applies, Electron gets the app's own handlers
+(or none, so Electron's default answers): the app's request handler is only wrapped to record what it
+answers. Requests are therefore recorded while a rule applies, or when the app has its own request
+handler. `*` does not cover `openExternal` (opening other programs) or device access (`hid`, `serial`,
+`usb`): they need a rule that names them. `session.reset` and the controlling client disconnecting drop
+the rules and forget the requests; the bridge stopping gives every session the app's handlers back.
+
+If the bridge starts after the app is ready (it was enabled late, not through `register`), it did not see
+the default session created and cannot know the app's handlers there, so it leaves them alone and
+`permission.policy` answers `UNSUPPORTED`.
+
+Through MCP, `app action=permissions` lists rules and requests, and with `permission` and `policy`
+(`allow`, `deny` or `app`) sets a rule first. Device pickers (USB, serial, HID, Bluetooth) are not
+covered. Attach mode has no permissions: it has no code in the main process.
 
 ## Dialog stubs and evaluation (capability `eval`)
 

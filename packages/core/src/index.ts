@@ -131,6 +131,15 @@ export {
   type DownloadPolicy,
 } from './protocol/methods/download.js';
 export { MAX_CLIPBOARD_READ_CHARS, MAX_CLIPBOARD_WRITE_CHARS } from './protocol/methods/clipboard.js';
+export {
+  MAX_PERMISSION_REQUESTS,
+  MAX_PERMISSION_WAIT_MS,
+  PERMISSION_DECISIONS,
+  PermissionDecisionSchema,
+  PermissionRequestSchema,
+  type PermissionDecision,
+  type PermissionRequest,
+} from './protocol/methods/permission.js';
 export { MAX_MENU_ENTRIES } from './protocol/methods/main.js';
 export { LineDecoder, MAX_LINE_CHARS, encodeLine } from './protocol/ndjson.js';
 export {

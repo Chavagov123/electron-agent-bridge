@@ -67,6 +67,9 @@ const MAIN_ONLY = new Set<MethodName>([
   'download.read',
   'clipboard.read',
   'clipboard.write',
+  'permission.policy',
+  'permission.list',
+  'permission.wait',
 ]);
 const Version = z.object({
   Browser: z.string().optional(),
